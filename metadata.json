@@ -1,0 +1,6 @@
+{
+  "name": "BizEdge",
+  "description": "Smart GST & non-GST billing, real-time inventory, and staff attendance SaaS for Indian kirana stores, garment shops, stationery, and retail businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
