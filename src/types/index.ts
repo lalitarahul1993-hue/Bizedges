@@ -6,11 +6,21 @@ export type BusinessCategory =
   | 'Kirana & General Store'
   | 'Clothing & Garments'
   | 'Stationery & Books'
-  | 'Electronics & Hardware';
+  | 'Electronics & Hardware'
+  | 'Company, SME & Factory';
 
 export type ShopStatus = 'active' | 'suspended';
 
-export type ProductUnit = 'pcs' | 'kg' | 'litre' | 'pack' | 'box' | 'metre';
+export type ProductUnit =
+  | 'pcs'
+  | 'kg'
+  | 'litre'
+  | 'pack'
+  | 'box'
+  | 'metre'
+  | 'ton'
+  | 'set'
+  | 'roll';
 
 export type GstRate = 0 | 5 | 12 | 18 | 28;
 
@@ -110,6 +120,7 @@ export interface StaffMember {
   name: string;
   phone: string;
   roleTitle: string;
+  department?: string;
   monthlySalary: number;
   loginId: string;
   password: string;
@@ -169,6 +180,95 @@ export interface SalarySlip {
   netPayable: number;
   status: 'draft' | 'approved' | 'paid';
   generatedAt: string; // YYYY-MM-DD
+}
+
+// Enterprise CRM Types
+export type CrmStage = 'lead' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
+export type CrmPriority = 'high' | 'medium' | 'low';
+
+export interface CrmActivityNote {
+  id: string;
+  date: string;
+  text: string;
+  author: string;
+}
+
+export interface CrmLead {
+  id: string;
+  shopId: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  gstin: string;
+  city: string;
+  source: string;
+  dealValue: number;
+  stage: CrmStage;
+  priority: CrmPriority;
+  assignedStaffId?: string;
+  nextFollowUpDate: string; // YYYY-MM-DD
+  notes: string;
+  activities: CrmActivityNote[];
+  createdAt: string; // YYYY-MM-DD
+}
+
+// Enterprise Vendor, Purchase Order & Factory Work Order Types
+export interface Vendor {
+  id: string;
+  shopId: string;
+  name: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  gstin: string;
+  category: string;
+  paymentTerms: string;
+  address: string;
+  createdAt: string;
+}
+
+export type PurchaseOrderStatus = 'draft' | 'ordered' | 'received' | 'cancelled';
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  shopId: string;
+  vendorId: string;
+  vendorName: string;
+  productId?: string;
+  itemName: string;
+  quantity: number;
+  unit: ProductUnit;
+  unitCost: number;
+  totalAmount: number;
+  expectedDate: string;
+  status: PurchaseOrderStatus;
+  notes: string;
+  createdAt: string;
+  receivedAt?: string;
+}
+
+export type WorkOrderStatus = 'planned' | 'in_progress' | 'qc' | 'completed';
+
+export interface WorkOrder {
+  id: string;
+  orderNumber: string;
+  shopId: string;
+  title: string;
+  productId?: string;
+  productName: string;
+  targetQty: number;
+  completedQty: number;
+  unit: ProductUnit;
+  department: string;
+  supervisorName: string;
+  priority: CrmPriority;
+  dueDate: string;
+  status: WorkOrderStatus;
+  notes: string;
+  createdAt: string;
+  stockedIn?: boolean;
 }
 
 export interface AuthSession {

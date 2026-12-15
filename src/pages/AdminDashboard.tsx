@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Briefcase,
   Building2,
   ClipboardList,
+  Factory,
   LayoutDashboard,
   Package,
   Plus,
@@ -19,17 +21,43 @@ import { AdminPOS } from './admin/AdminPOS';
 import { AdminSalesLog } from './admin/AdminSalesLog';
 import { AdminStaff } from './admin/AdminStaff';
 import { AdminCompanyProfile } from './admin/AdminCompanyProfile';
+import { AdminCRM } from './admin/AdminCRM';
+import { AdminEnterpriseOps } from './admin/AdminEnterpriseOps';
 
-type AdminTab = 'overview' | 'pos' | 'inventory' | 'sales' | 'staff' | 'profile';
+type AdminTab =
+  | 'overview'
+  | 'crm'
+  | 'pos'
+  | 'inventory'
+  | 'enterprise'
+  | 'sales'
+  | 'staff'
+  | 'profile';
 
 export function AdminDashboard() {
   const navigate = useNavigate();
-  const { activeShop, products, invoices, staff, attendance, salarySlips } = useApp();
+  const {
+    activeShop,
+    products,
+    invoices,
+    staff,
+    attendance,
+    salarySlips,
+    crmLeads,
+    vendors,
+    purchaseOrders,
+    workOrders,
+  } = useApp();
+
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [tabHistory, setTabHistory] = useState<AdminTab[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+  const [prefillCustomer, setPrefillCustomer] = useState<{ name: string; phone: string } | null>(
+    null
+  );
 
   const shop = activeShop;
+  const isEnterprise = shop?.category === 'Company, SME & Factory';
 
   const handleSelectTab = (next: string) => {
     const nextTab = next as AdminTab;
@@ -46,6 +74,11 @@ export function AdminDashboard() {
     } else {
       navigate('/');
     }
+  };
+
+  const handleCreateBillForClient = (name: string, phone: string) => {
+    setPrefillCustomer({ name, phone });
+    handleSelectTab('pos');
   };
 
   const shopProducts = useMemo(
@@ -68,11 +101,27 @@ export function AdminDashboard() {
     () => (shop ? salarySlips.filter((sl) => sl.shopId === shop.id) : []),
     [salarySlips, shop]
   );
+  const shopCrmLeads = useMemo(
+    () => (shop ? crmLeads.filter((l) => l.shopId === shop.id) : []),
+    [crmLeads, shop]
+  );
+  const shopVendors = useMemo(
+    () => (shop ? vendors.filter((v) => v.shopId === shop.id) : []),
+    [vendors, shop]
+  );
+  const shopPurchaseOrders = useMemo(
+    () => (shop ? purchaseOrders.filter((po) => po.shopId === shop.id) : []),
+    [purchaseOrders, shop]
+  );
+  const shopWorkOrders = useMemo(
+    () => (shop ? workOrders.filter((wo) => wo.shopId === shop.id) : []),
+    [workOrders, shop]
+  );
 
   if (!shop) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center">
-        <p className="text-sm text-slate-600 mb-4">No active shop session found.</p>
+        <p className="text-sm text-slate-600 mb-4">No active account session found.</p>
         <button
           type="button"
           onClick={() => navigate('/')}
@@ -85,26 +134,48 @@ export function AdminDashboard() {
   }
 
   const lowStockCount = shopProducts.filter((p) => p.stock <= p.lowStockThreshold).length;
+  const openLeadsCount = shopCrmLeads.filter((l) => l.stage !== 'won' && l.stage !== 'lost').length;
+  const activeOpsCount =
+    shopPurchaseOrders.filter((p) => p.status === 'ordered').length +
+    shopWorkOrders.filter((w) => w.status !== 'completed').length;
 
   const navItems: NavItem[] = [
     { id: 'overview', label: 'Overview', shortLabel: 'Home', icon: LayoutDashboard },
-    { id: 'pos', label: 'POS Billing', shortLabel: 'Bill', icon: Receipt },
+    {
+      id: 'crm',
+      label: isEnterprise ? 'B2B CRM & Deals' : 'CRM & Clients',
+      shortLabel: 'CRM',
+      icon: Briefcase,
+      badgeCount: openLeadsCount,
+    },
+    { id: 'pos', label: isEnterprise ? 'Billing & Invoices' : 'POS Billing', shortLabel: 'Bill', icon: Receipt },
     {
       id: 'inventory',
-      label: 'Inventory & Stock',
+      label: isEnterprise ? 'Stock & Materials' : 'Inventory & Stock',
       shortLabel: 'Stock',
       icon: Package,
       badgeCount: lowStockCount,
     },
+    ...(isEnterprise
+      ? [
+          {
+            id: 'enterprise',
+            label: 'Factory & Vendors',
+            shortLabel: 'Factory',
+            icon: Factory,
+            badgeCount: activeOpsCount,
+          } as NavItem,
+        ]
+      : []),
     { id: 'sales', label: 'Daily Sales Log', shortLabel: 'Sales', icon: ClipboardList },
     { id: 'staff', label: 'Staff & Payroll', shortLabel: 'Staff', icon: Users },
-    { id: 'profile', label: 'Company Profile', shortLabel: 'Shop', icon: Building2 },
+    { id: 'profile', label: 'Company Profile', shortLabel: 'Profile', icon: Building2 },
   ];
 
   return (
     <>
       <DashboardShell
-        roleLabel="Shop Owner Dashboard"
+        roleLabel={isEnterprise ? 'Enterprise & Factory Suite' : 'Shop Owner Dashboard'}
         workspaceName={shop.name}
         workspaceSubtext={`${shop.category} · ${shop.plan.toUpperCase()} Plan`}
         navItems={navItems}
@@ -135,10 +206,22 @@ export function AdminDashboard() {
           />
         )}
 
+        {activeTab === 'crm' && (
+          <AdminCRM
+            shop={shop}
+            leads={shopCrmLeads}
+            staff={shopStaff}
+            onCreateBillForClient={handleCreateBillForClient}
+          />
+        )}
+
         {activeTab === 'pos' && (
           <AdminPOS
             shop={shop}
             products={shopProducts}
+            crmLeads={shopCrmLeads}
+            prefillCustomer={prefillCustomer}
+            onClearPrefill={() => setPrefillCustomer(null)}
             createdByName={shop.ownerName}
             createdByRole="admin"
             onInvoiceCreated={(inv) => setPreviewInvoice(inv)}
@@ -147,6 +230,17 @@ export function AdminDashboard() {
 
         {activeTab === 'inventory' && (
           <AdminInventory shopId={shop.id} products={shopProducts} />
+        )}
+
+        {activeTab === 'enterprise' && (
+          <AdminEnterpriseOps
+            shop={shop}
+            products={shopProducts}
+            staff={shopStaff}
+            vendors={shopVendors}
+            purchaseOrders={shopPurchaseOrders}
+            workOrders={shopWorkOrders}
+          />
         )}
 
         {activeTab === 'sales' && (

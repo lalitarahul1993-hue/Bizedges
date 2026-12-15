@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   MessageCircle,
@@ -9,13 +9,16 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import type { Invoice, PaymentMethod, Product, Shop, TaxMode } from '../../types';
+import type { CrmLead, Invoice, PaymentMethod, Product, Shop, TaxMode } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { buildWhatsAppBillUrl, formatINR } from '../../utils/formatters';
 
 interface AdminPOSProps {
   shop: Shop;
   products: Product[];
+  crmLeads?: CrmLead[];
+  prefillCustomer?: { name: string; phone: string } | null;
+  onClearPrefill?: () => void;
   createdByName: string;
   createdByRole: 'admin' | 'staff';
   onInvoiceCreated: (invoice: Invoice) => void;
@@ -29,6 +32,9 @@ interface CartLine {
 export function AdminPOS({
   shop,
   products,
+  crmLeads = [],
+  prefillCustomer,
+  onClearPrefill,
   createdByName,
   createdByRole,
   onInvoiceCreated,
@@ -45,6 +51,14 @@ export function AdminPOS({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
   const [error, setError] = useState('');
   const [lastCreated, setLastCreated] = useState<Invoice | null>(null);
+
+  useEffect(() => {
+    if (prefillCustomer) {
+      setCustomerName(prefillCustomer.name);
+      setCustomerPhone(prefillCustomer.phone);
+      onClearPrefill?.();
+    }
+  }, [prefillCustomer, onClearPrefill]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['All']);
@@ -302,6 +316,33 @@ export function AdminPOS({
               </button>
             )}
           </div>
+
+          {/* Optional CRM Quick-Pick Client */}
+          {crmLeads.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Quick-Fill from CRM Client
+              </label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const chosen = crmLeads.find((l) => l.id === e.target.value);
+                  if (chosen) {
+                    setCustomerName(`${chosen.companyName} (${chosen.contactName})`);
+                    setCustomerPhone(chosen.phone);
+                  }
+                }}
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-700 focus:outline-none focus:border-indigo-600"
+              >
+                <option value="">Select a saved CRM company / client...</option>
+                {crmLeads.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.companyName} — {l.contactName} ({l.phone})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Customer Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

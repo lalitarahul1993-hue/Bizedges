@@ -8,6 +8,7 @@ import { BrandLogo } from './BrandLogo';
 interface LoginModalProps {
   initialTab?: 'login' | 'trial';
   initialPlan?: PlanId;
+  initialCategory?: BusinessCategory;
   onClose: () => void;
 }
 
@@ -16,9 +17,15 @@ const CATEGORIES: BusinessCategory[] = [
   'Clothing & Garments',
   'Stationery & Books',
   'Electronics & Hardware',
+  'Company, SME & Factory',
 ];
 
-export function LoginModal({ initialTab = 'trial', initialPlan = 'growth', onClose }: LoginModalProps) {
+export function LoginModal({
+  initialTab = 'trial',
+  initialPlan = 'growth',
+  initialCategory = 'Kirana & General Store',
+  onClose,
+}: LoginModalProps) {
   const navigate = useNavigate();
   const { loginWithCredentials, registerShopAndLogin } = useApp();
 
@@ -34,9 +41,10 @@ export function LoginModal({ initialTab = 'trial', initialPlan = 'growth', onClo
   const [ownerPhone, setOwnerPhone] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [gstin, setGstin] = useState('');
-  const [category, setCategory] = useState<BusinessCategory>('Kirana & General Store');
+  const [category, setCategory] = useState<BusinessCategory>(initialCategory);
   const [plan, setPlan] = useState<PlanId>(initialPlan);
   const [address, setAddress] = useState('');
+  const isEnterprise = category === 'Company, SME & Factory';
 
   const routeByRole = (role: 'super_admin' | 'admin' | 'staff') => {
     onClose();
@@ -188,28 +196,43 @@ export function LoginModal({ initialTab = 'trial', initialPlan = 'growth', onClo
             </form>
           ) : (
             <form onSubmit={handleSignupSubmit} className="space-y-4">
-              <div className="flex items-center gap-2 text-xs text-slate-700 bg-indigo-50/70 border border-indigo-100 rounded-lg px-3.5 py-2.5">
-                <Building2 className="w-4 h-4 text-indigo-700 shrink-0" />
+              <div
+                className={`flex items-center gap-2 text-xs rounded-lg px-3.5 py-2.5 border ${
+                  isEnterprise
+                    ? 'text-sky-950 bg-sky-50 border-sky-200'
+                    : 'text-slate-700 bg-indigo-50/70 border-indigo-100'
+                }`}
+              >
+                <Building2
+                  className={`w-4 h-4 shrink-0 ${isEnterprise ? 'text-sky-700' : 'text-indigo-700'}`}
+                />
                 <span>
-                  Onboard your shop on Royal BizEdge and get immediate access to POS billing, stock,
-                  live attendance &amp; payroll.
+                  {isEnterprise
+                    ? 'Special Company, SME & Factory Suite: unlocks B2B CRM, Vendor POs, Factory Work Orders, Billing, Stock, and Shift Payroll immediately.'
+                    : 'Onboard your business on Royal BizEdge and get immediate access to POS billing, CRM, stock, live attendance & payroll.'}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Shop Name *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {isEnterprise ? 'Company / Factory Name *' : 'Shop / Business Name *'}
+                  </label>
                   <input
                     type="text"
                     value={shopName}
                     onChange={(e) => setShopName(e.target.value)}
-                    placeholder="e.g. Verma General Store"
+                    placeholder={
+                      isEnterprise ? 'e.g. Apex Precision Industries Pvt Ltd' : 'e.g. Verma General Store'
+                    }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Owner Name *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {isEnterprise ? 'Director / Owner Name *' : 'Owner Name *'}
+                  </label>
                   <input
                     type="text"
                     value={ownerName}
@@ -228,7 +251,7 @@ export function LoginModal({ initialTab = 'trial', initialPlan = 'growth', onClo
                     type="email"
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
-                    placeholder="owner@shop.in"
+                    placeholder="owner@company.in"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
@@ -302,12 +325,18 @@ export function LoginModal({ initialTab = 'trial', initialPlan = 'growth', onClo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Shop Address *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {isEnterprise ? 'Company / Factory Address *' : 'Shop Address *'}
+                </label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Shop No., Market Road, City, State"
+                  placeholder={
+                    isEnterprise
+                      ? 'Plot No., Industrial Area / Corporate Park, City, State'
+                      : 'Shop No., Market Road, City, State'
+                  }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   required
                 />

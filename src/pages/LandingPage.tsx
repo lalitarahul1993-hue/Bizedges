@@ -1,96 +1,202 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
+  Briefcase,
+  Building2,
   Check,
+  Factory,
   IndianRupee,
+  Layers,
   Menu,
   Package,
   Receipt,
+  ShieldCheck,
   Smartphone,
   Store,
-  TrendingUp,
+  Truck,
   Users,
   X,
 } from 'lucide-react';
 import { SUBSCRIPTION_PLANS } from '../data/demoData';
-import type { PlanId } from '../types';
+import type { BusinessCategory, PlanId } from '../types';
 import { formatINR } from '../utils/formatters';
 import { LoginModal } from '../components/LoginModal';
 import { BrandLogo } from '../components/BrandLogo';
 
-const RETAIL_SEGMENTS = [
+const HERO_3D_IMAGE = '/src/assets/images/hero_3d_command_hub_1797322215029.jpg';
+const FACTORY_IMAGE = '/src/assets/images/store_enterprise_factory_1797322214768.jpg';
+
+const RETAIL_SEGMENTS: Array<{
+  title: string;
+  category: BusinessCategory;
+  subtitle: string;
+  image: string;
+  points: string[];
+}> = [
   {
     title: 'Kirana & General Stores',
+    category: 'Kirana & General Store',
     subtitle: 'Fast daily rashan billing with weight & pack units',
     image: '/src/assets/images/store_kirana_1796738037830.jpg',
-    points: ['Bill in kg, litre, or pack units', 'Instant low-stock alerts for staples', 'Send daily khata & bills on WhatsApp'],
+    points: [
+      'Bill in kg, litre, or pack units',
+      'Instant low-stock alerts for staples',
+      'Send daily bills on WhatsApp',
+    ],
   },
   {
     title: 'Clothing & Garment Shops',
-    subtitle: 'Track kurtas, sarees, and seasonal inventory cleanly',
+    category: 'Clothing & Garments',
+    subtitle: 'Track kurtas, sarees, and seasonal collections cleanly',
     image: '/src/assets/images/store_clothing_1796738037883.jpg',
-    points: ['5% & 12% apparel GST slab auto-split', 'Hide wholesale purchase rates from staff', 'Clean A4 & thermal customer receipts'],
+    points: [
+      '5% & 12% apparel GST slab auto-split',
+      'Hide wholesale purchase rates from staff',
+      'Clean A4 & 80mm thermal customer receipts',
+    ],
   },
   {
     title: 'Stationery & Book Stores',
-    subtitle: 'Manage hundreds of low-ticket SKUs without leakage',
+    category: 'Stationery & Books',
+    subtitle: 'Manage hundreds of fast-moving SKUs without leakage',
     image: '/src/assets/images/store_stationery_1796738039218.jpg',
-    points: ['Quick SKU search at school-rush hours', 'Automatic stock deduction per item sold', 'Track box vs single-piece pricing'],
+    points: [
+      'Instant SKU search during peak rush hours',
+      'Automatic stock deduction per item sold',
+      'Track box vs single-piece pricing',
+    ],
   },
   {
     title: 'Electronics & Hardware',
+    category: 'Electronics & Hardware',
     subtitle: 'HSN-compliant tax invoices for B2B & walk-in buyers',
     image: '/src/assets/images/store_electronics_1796738039179.jpg',
-    points: ['Toggle CGST+SGST or IGST in one click', 'Custom warranty footer printed on every bill', 'Monitor staff attendance & monthly payroll'],
+    points: [
+      'Toggle CGST+SGST or IGST in one click',
+      'Custom warranty terms printed on every bill',
+      'Monitor staff shifts & monthly payroll',
+    ],
+  },
+];
+
+const ENTERPRISE_MODULES = [
+  {
+    index: '01',
+    title: 'B2B CRM & Sales Pipeline',
+    description:
+      'Capture corporate inquiries, track deals from Lead to Won, log follow-up calls, and convert any CRM account directly into a GST invoice.',
+    icon: Briefcase,
+  },
+  {
+    index: '02',
+    title: 'Department Payroll & Overtime',
+    description:
+      'Configure shift check-in/out timings, late grace windows, late penalties, and hourly overtime pay with live camera selfie & GPS attendance.',
+    icon: Users,
+  },
+  {
+    index: '03',
+    title: 'GST Billing & Industrial Invoicing',
+    description:
+      'Generate B2B CGST+SGST or IGST tax invoices and non-GST memos with HSN codes, instant A4/thermal print, and WhatsApp dispatch.',
+    icon: Receipt,
+  },
+  {
+    index: '04',
+    title: 'Raw Material & Finished Stock',
+    description:
+      'Track inventory in pcs, kg, ton, litre, metre, roll, box, or set with real-time deduction, low-stock watchlists, and owner-only cost valuation.',
+    icon: Package,
+  },
+  {
+    index: '05',
+    title: 'Vendor Directory & Purchase Orders',
+    description:
+      'Manage suppliers, GSTINs, payment terms, and raise Purchase Orders that automatically add received stock into your inventory.',
+    icon: Truck,
+  },
+  {
+    index: '06',
+    title: 'Factory Production & Work Orders',
+    description:
+      'Schedule manufacturing batches across departments, monitor QC progress, and stock finished goods directly into live inventory on completion.',
+    icon: Factory,
   },
 ];
 
 export function LandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [modalState, setModalState] = useState<{ open: boolean; tab: 'login' | 'trial'; plan: PlanId }>({
+  const [modalState, setModalState] = useState<{
+    open: boolean;
+    tab: 'login' | 'trial';
+    plan: PlanId;
+    category: BusinessCategory;
+  }>({
     open: false,
     tab: 'trial',
     plan: 'growth',
+    category: 'Kirana & General Store',
   });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [heroTilt, setHeroTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+
+  const openModal = (
+    tab: 'login' | 'trial',
+    plan: PlanId = 'growth',
+    category: BusinessCategory = 'Kirana & General Store'
+  ) => {
+    setModalState({ open: true, tab, plan, category });
+  };
+
+  const handleHeroPointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setHeroTilt({
+      rx: Math.round(-py * 11 * 10) / 10,
+      ry: Math.round(px * 13 * 10) / 10,
+    });
+  };
+
+  const resetHeroTilt = () => setHeroTilt({ rx: 0, ry: 0 });
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
-      {/* Top Bar Contract: Single row, 3 zones */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xs border-b border-slate-200">
+    <div className="min-h-screen bg-[#030712] text-slate-100 overflow-x-clip">
+      {/* Top Bar Contract: 1-row, 3 zones */}
+      <header className="sticky top-0 z-40 bg-[#030712]/90 backdrop-blur-md border-b border-sky-400/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Brand logo */}
+          {/* Zone 1: Brand wordmark + logo */}
           <a
             href="#top"
             aria-label="Royal BizEdge Home"
             className="inline-flex items-center whitespace-nowrap shrink-0"
           >
-            <BrandLogo size="md" />
+            <BrandLogo variant="dark" size="md" />
           </a>
 
-          {/* Zone 2: 4 single-line nav links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
+          {/* Zone 2: 4 concise single-line nav links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300">
+            <a
+              href="#enterprise"
+              className="hover:text-sky-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              Companies &amp; Factories
+            </a>
             <a
               href="#features"
-              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-sky-400 transition-colors whitespace-nowrap shrink-0"
             >
-              Features
+              Capabilities
             </a>
             <a
-              href="#how-it-works"
-              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0"
+              href="#industries"
+              className="hover:text-sky-400 transition-colors whitespace-nowrap shrink-0"
             >
-              How It Works
-            </a>
-            <a
-              href="#who-its-for"
-              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              Who It&apos;s For
+              Industries
             </a>
             <a
               href="#pricing"
-              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-sky-400 transition-colors whitespace-nowrap shrink-0"
             >
               Pricing
             </a>
@@ -100,8 +206,8 @@ export function LandingPage() {
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => setModalState({ open: true, tab: 'login', plan: 'growth' })}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={() => openModal('login', 'growth', 'Kirana & General Store')}
+              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               Login / Sign Up
             </button>
@@ -109,7 +215,7 @@ export function LandingPage() {
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle navigation menu"
-              className="md:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg"
+              className="md:hidden p-2 text-slate-200 hover:bg-white/10 rounded-lg"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -118,18 +224,18 @@ export function LandingPage() {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-3">
-            <div className="flex flex-col space-y-2.5 text-sm font-medium text-slate-700">
-              <a href="#features" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                Features
+          <div className="md:hidden border-t border-sky-400/15 bg-[#060D1A] px-4 py-4 space-y-3">
+            <div className="flex flex-col space-y-2.5 text-sm font-medium text-slate-200">
+              <a href="#enterprise" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
+                Companies &amp; Factories
               </a>
-              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                How It Works
+              <a href="#features" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
+                Capabilities
               </a>
-              <a href="#who-its-for" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                Who It&apos;s For
+              <a href="#industries" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
+                Industries
               </a>
-              <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="py-1">
+              <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="py-1.5">
                 Pricing
               </a>
             </div>
@@ -137,9 +243,9 @@ export function LandingPage() {
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setModalState({ open: true, tab: 'login', plan: 'growth' });
+                openModal('login', 'growth', 'Kirana & General Store');
               }}
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-indigo-700 rounded-lg"
+              className="w-full py-2.5 px-4 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg"
             >
               Login / Sign Up
             </button>
@@ -147,247 +253,409 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* Hero Section */}
-      <section id="top" className="pt-14 pb-16 lg:pt-24 lg:pb-24 bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl mx-auto text-center">
-            <p className="text-sm font-medium text-indigo-700 mb-4">
-              Royal BizEdge · Built for Indian Kirana, Garment, Stationery &amp; Retail Counters
-            </p>
-            <h1
-              className="font-display font-extrabold text-slate-900 tracking-tight leading-[1.12] [text-wrap:balance]"
-              style={{ fontSize: 'clamp(2.25rem, 4.2vw, 3.75rem)' }}
-            >
-              Smart Billing, Stock &amp; Staff Management for Every Indian Dukaan
-            </h1>
-            <p className="mt-6 text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
-              Create GST or non-GST customer bills in seconds, deduct stock automatically on every
-              sale, verify staff attendance with live photo and GPS location, and automate late
-              penalties and overtime salary slips.
-            </p>
+      {/* 3D Spatial Hero Section — Sky-Blue + Obsidian Black */}
+      <section
+        id="top"
+        className="relative pt-14 pb-16 lg:pt-20 lg:pb-24 border-b border-sky-400/15 overflow-hidden"
+      >
+        {/* Atmospheric sky-blue illumination over deep black + perspective grid floor */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 65% 55% at 72% 28%, rgba(14, 165, 233, 0.24) 0%, rgba(2, 132, 199, 0.08) 42%, transparent 72%), radial-gradient(ellipse 50% 45% at 15% 15%, rgba(56, 189, 248, 0.14) 0%, transparent 65%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-72 sky-grid-floor opacity-70"
+          style={{
+            maskImage: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
+            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
+          }}
+        />
 
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => setModalState({ open: true, tab: 'trial', plan: 'growth' })}
-                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap"
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+            {/* Left Copy Column */}
+            <div className="lg:col-span-6 flex flex-col justify-center">
+              <p className="text-sm font-medium text-sky-400 tracking-wide mb-4">
+                Royal BizEdge · Retail Stores · Small &amp; Large Companies · Factories
+              </p>
+
+              <h1
+                className="font-display font-extrabold text-white tracking-tight leading-[1.08] [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.25rem, 4.1vw, 3.75rem)' }}
               >
-                Onboard Your Shop Free
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalState({ open: true, tab: 'login', plan: 'growth' })}
-                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-              >
-                Existing Client Login
-              </button>
+                Next-Gen 3D Business Command for{' '}
+                <span className="bg-gradient-to-r from-sky-300 via-sky-400 to-cyan-200 bg-clip-text text-transparent">
+                  Shops, Companies &amp; Factories
+                </span>
+              </h1>
+
+              <p className="mt-6 text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl tracking-[0.01em]">
+                Run GST and non-GST billing, B2B CRM pipelines, raw-material and retail stock,
+                purchase orders, factory work batches, and live photo + GPS staff payroll from one
+                unified platform built for Indian businesses.
+              </p>
+
+              <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => openModal('trial', 'growth', 'Kirana & General Store')}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-bold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-all shadow-[0_12px_32px_-8px_rgba(56,189,248,0.65)] whitespace-nowrap"
+                >
+                  Create Your Account
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('trial', 'pro', 'Company, SME & Factory')}
+                  className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-sky-200 bg-sky-950/60 border border-sky-400/35 hover:border-sky-300 hover:bg-sky-900/50 rounded-lg transition-all whitespace-nowrap"
+                >
+                  <Factory className="w-4 h-4 text-sky-400" />
+                  Company / Factory Setup
+                </button>
+              </div>
+
+              <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
+                <span>CRM &amp; Purchase Orders</span>
+                <span aria-hidden="true">·</span>
+                <span>Live Photo &amp; GPS Payroll</span>
+                <span aria-hidden="true">·</span>
+                <span>Thermal &amp; A4 GST Print</span>
+              </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-500">
-              <span>Live Photo &amp; GPS Attendance</span>
-              <span aria-hidden="true">·</span>
-              <span>Thermal &amp; A4 Print Ready</span>
-              <span aria-hidden="true">·</span>
-              <span>Owner-Only Profit Privacy</span>
+            {/* Right Interactive 3D Visual Stage */}
+            <div
+              className="lg:col-span-6 perspective-stage flex items-center"
+              onMouseMove={handleHeroPointerMove}
+              onMouseLeave={resetHeroTilt}
+            >
+              <div
+                className="w-full preserve-3d rounded-2xl surface-3d p-3 sm:p-4"
+                style={{
+                  transform: `rotateX(${heroTilt.rx}deg) rotateY(${heroTilt.ry}deg)`,
+                  transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+              >
+                <div className="relative aspect-[16/10] rounded-xl overflow-hidden bg-black border border-sky-400/20">
+                  {failedImages['hero3d'] ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-sky-950 via-slate-950 to-black p-6 text-center">
+                      <Layers className="w-12 h-12 text-sky-400 mb-3" />
+                      <div className="font-display font-bold text-lg text-white">
+                        Royal BizEdge 3D Enterprise Core
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Unified Retail, Corporate CRM &amp; Factory Operations
+                      </p>
+                    </div>
+                  ) : (
+                    <img
+                      src={HERO_3D_IMAGE}
+                      alt="Royal BizEdge 3D interconnected enterprise, factory and retail operations core"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedImages((p) => ({ ...p, hero3d: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#030712]/80 via-transparent to-sky-400/5" />
+                </div>
+
+                {/* Connected 3D Platform Layers Strip */}
+                <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                  {[
+                    { label: 'Billing', sub: 'GST / Memo' },
+                    { label: 'CRM', sub: 'B2B Deals' },
+                    { label: 'Stock', sub: 'Auto Sync' },
+                    { label: 'Payroll', sub: 'GPS + OT' },
+                    { label: 'Factory', sub: 'PO & Batch' },
+                  ].map((node) => (
+                    <div
+                      key={node.label}
+                      className="rounded-lg bg-[#071122] border border-sky-400/15 px-2.5 py-2"
+                    >
+                      <div className="font-display font-bold text-xs text-sky-300">
+                        {node.label}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{node.sub}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Full-width 4-column quantitative proof strip */}
-          <div className="mt-16 pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-6 text-center lg:text-left">
+          <div className="mt-14 pt-8 border-t border-sky-400/15 grid grid-cols-2 lg:grid-cols-4 gap-6">
             <div>
-              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">12 sec</div>
-              <div className="text-xs text-slate-600 mt-1">Average counter bill checkout time</div>
+              <div className="font-display font-bold text-2xl sm:text-3xl text-sky-300 tabular-nums">
+                12 sec
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Average GST or non-GST invoice generation time
+              </div>
             </div>
             <div>
-              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">100%</div>
-              <div className="text-xs text-slate-600 mt-1">Automatic stock deduction on every bill</div>
+              <div className="font-display font-bold text-2xl sm:text-3xl text-white tabular-nums">
+                6-in-1
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Billing, CRM, Stock, Vendors, Factory &amp; Payroll
+              </div>
             </div>
             <div>
-              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">Live GPS</div>
-              <div className="text-xs text-slate-600 mt-1">Photo &amp; location verified staff check-in</div>
+              <div className="font-display font-bold text-2xl sm:text-3xl text-sky-300 tabular-nums">
+                Live GPS
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Camera photo &amp; location verified shift attendance
+              </div>
             </div>
             <div>
-              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">₹1,499/mo</div>
-              <div className="text-xs text-slate-600 mt-1">Starting plan with up to 10 staff included</div>
+              <div className="font-display font-bold text-2xl sm:text-3xl text-white tabular-nums">
+                ₹1,499/mo
+              </div>
+              <div className="text-xs text-slate-400 mt-1">
+                Starts with 10 staff seats · scales to Unlimited
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Key Features Asymmetric Bento Grid */}
-      <section id="features" className="py-16 lg:py-24">
+      {/* SPECIAL CATEGORY SPOTLIGHT: Companies, SMEs & Factories */}
+      <section
+        id="enterprise"
+        className="relative py-16 lg:py-24 border-b border-sky-400/15"
+        style={{
+          background:
+            'linear-gradient(180deg, #040B18 0%, #030712 100%)',
+        }}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch mb-12">
+            <div className="lg:col-span-6 flex flex-col justify-center">
+              <p className="text-sm font-medium text-sky-400 mb-3">
+                Dedicated Special Category · Small Companies · Enterprises · Factories
+              </p>
+              <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight leading-tight [text-wrap:balance]">
+                Enterprise &amp; Factory Operating Suite
+              </h2>
+              <p className="mt-4 text-base text-slate-300 leading-relaxed">
+                Built specifically for small &amp; large companies, wholesalers, and manufacturing
+                units. Onboard under the <strong className="text-sky-300">Company, SME &amp; Factory</strong>{' '}
+                category to unlock full B2B CRM, Vendor Purchase Orders, Factory Work Orders,
+                department-wise shift payroll, overtime automation, and GST billing in one workspace.
+              </p>
+
+              <div className="mt-7 flex flex-wrap items-center gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => openModal('trial', 'pro', 'Company, SME & Factory')}
+                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Onboard Company / Factory
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('login', 'pro', 'Company, SME & Factory')}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-200 border border-sky-400/30 hover:border-sky-300 hover:bg-white/5 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Existing Company Login
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <div className="h-full rounded-2xl surface-3d p-3">
+                <div className="relative h-full min-h-[260px] rounded-xl overflow-hidden bg-slate-950 border border-sky-400/20">
+                  {failedImages['factory'] ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-sky-950 to-black p-6 text-center">
+                      <Factory className="w-10 h-10 text-sky-400 mb-2" />
+                      <span className="font-display font-bold text-white">
+                        Company, SME &amp; Factory Suite
+                      </span>
+                    </div>
+                  ) : (
+                    <img
+                      src={FACTORY_IMAGE}
+                      alt="Modern Indian factory production floor and corporate glass management offices"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedImages((p) => ({ ...p, factory: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#030712]/85 via-[#030712]/20 to-transparent" />
+                  <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
+                    <span className="font-display font-bold text-white text-sm">
+                      Special Category: Company, SME &amp; Factory
+                    </span>
+                    <span className="text-sky-300 font-medium">
+                      CRM · Vendors · Production · Payroll · Billing
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 6 Professional Enterprise Modules in 3D Elevated Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {ENTERPRISE_MODULES.map((mod) => {
+              const Icon = mod.icon;
+              return (
+                <div
+                  key={mod.index}
+                  className="surface-3d rounded-xl p-6 hover:-translate-y-1 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="font-mono text-xs font-semibold text-sky-400">
+                        {mod.index}. Module
+                      </span>
+                      <Icon className="w-5 h-5 text-sky-400" />
+                    </div>
+                    <h3 className="font-display font-bold text-lg text-white">{mod.title}</h3>
+                    <p className="text-sm text-slate-300 mt-2 leading-relaxed">{mod.description}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Core Platform Capabilities Bento Grid */}
+      <section id="features" className="py-16 lg:py-24 border-b border-sky-400/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-12">
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 tracking-tight [text-wrap:balance]">
-              Everything Needed to Run a Modern Retail Counter
+            <p className="text-sm font-medium text-sky-400 mb-2">Platform Architecture</p>
+            <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight [text-wrap:balance]">
+              Engineered for Daily Speed and Owner-Level Control
             </h2>
-            <p className="text-slate-600 mt-3 text-base">
-              Designed around real Indian counter workflows — fast keyboard or touch billing,
-              instant tax toggles, and strict separation between owner finances and staff tasks.
+            <p className="text-slate-300 mt-3 text-base">
+              Every counter bill, stock purchase, CRM follow-up, and shift attendance stamp stays
+              synchronized in real time with zero manual reconciliation.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-6 gap-5">
-            {/* 01 - Wide */}
-            <div className="md:col-span-4 bg-white border border-slate-200 rounded-xl p-6 sm:p-7 flex flex-col justify-between">
+            <div className="md:col-span-4 surface-3d rounded-xl p-6 sm:p-7 hover:-translate-y-1 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-xs font-mono font-medium text-indigo-700">01. Billing</span>
-                  <Receipt className="w-5 h-5 text-indigo-700" />
+                  <span className="text-xs font-mono font-semibold text-sky-400">01. Billing Engine</span>
+                  <Receipt className="w-5 h-5 text-sky-400" />
                 </div>
-                <h3 className="font-display font-bold text-lg text-slate-900">
-                  Smart GST &amp; Non-GST Counter Billing
+                <h3 className="font-display font-bold text-xl text-white">
+                  Smart GST &amp; Non-GST Billing with Real Printing
                 </h3>
-                <p className="text-sm text-slate-600 mt-2 leading-relaxed max-w-xl">
-                  Switch between a full HSN Tax Invoice (with automatic CGST + SGST or IGST split)
-                  and a clean Non-GST cash estimate using a single checkbox. Print on 80mm thermal
-                  printers, A4 sheets, or send the itemized bill directly to the customer&apos;s
-                  WhatsApp.
+                <p className="text-sm text-slate-300 mt-2 leading-relaxed max-w-xl">
+                  Toggle full HSN Tax Invoices (automatic CGST + SGST or IGST calculation) or clean
+                  non-GST estimates in one click. Pick clients directly from CRM, print on 80mm
+                  thermal rolls or A4 sheets, or dispatch directly on WhatsApp.
                 </p>
               </div>
-              <div className="mt-6 pt-4 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
+              <div className="mt-6 pt-4 border-t border-sky-400/15 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-400">
                 <span>0% / 5% / 12% / 18% / 28% GST Slabs</span>
                 <span>·</span>
-                <span>Cash, UPI &amp; Card Tracking</span>
+                <span>Auto Stock Deduction</span>
                 <span>·</span>
-                <span>1-Tap WhatsApp Share</span>
+                <span>CRM Client Quick-Fill</span>
               </div>
             </div>
 
-            {/* 02 */}
-            <div className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
+            <div className="md:col-span-2 surface-3d rounded-xl p-6 sm:p-7 hover:-translate-y-1">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-mono font-medium text-emerald-700">02. Inventory</span>
-                <Package className="w-5 h-5 text-emerald-700" />
+                <span className="text-xs font-mono font-semibold text-sky-400">02. Attendance</span>
+                <Users className="w-5 h-5 text-sky-400" />
               </div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Real-Time Auto Stock Deduction
+              <h3 className="font-display font-bold text-lg text-white">
+                Live Photo &amp; GPS Verification
               </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Every bill generated by the owner or staff immediately deducts sold quantities from
-                inventory and flags amber alerts before fast-moving staples run out.
+              <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                Attendance is strictly manual by staff using a live camera selfie and GPS stamp.
+                Shift late penalties and hourly overtime feed straight into printable salary slips.
               </p>
             </div>
 
-            {/* 03 */}
-            <div className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
+            <div className="md:col-span-2 surface-3d rounded-xl p-6 sm:p-7 hover:-translate-y-1">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-mono font-medium text-indigo-700">03. Workforce</span>
-                <Users className="w-5 h-5 text-indigo-700" />
+                <span className="text-xs font-mono font-semibold text-sky-400">03. Privacy</span>
+                <ShieldCheck className="w-5 h-5 text-sky-400" />
               </div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Live Photo, GPS &amp; Shift Payroll
+              <h3 className="font-display font-bold text-lg text-white">
+                Owner-Only Cost &amp; Profit Lock
               </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Staff mark Check-In and Check-Out with a live camera selfie and GPS location.
-                Late penalties and hourly overtime rates calculate salary slips automatically.
+              <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                Wholesale purchase prices, total warehouse valuation, and daily net profit margins
+                remain completely invisible to staff logins.
               </p>
             </div>
 
-            {/* 04 */}
-            <div className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
+            <div className="md:col-span-2 surface-3d rounded-xl p-6 sm:p-7 hover:-translate-y-1">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-mono font-medium text-emerald-700">04. Privacy</span>
-                <TrendingUp className="w-5 h-5 text-emerald-700" />
+                <span className="text-xs font-mono font-semibold text-sky-400">04. Supply Chain</span>
+                <Building2 className="w-5 h-5 text-sky-400" />
               </div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Owner-Only Profit &amp; Valuation
+              <h3 className="font-display font-bold text-lg text-white">
+                Purchase &amp; Production Sync
               </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Purchase rates, total remaining stock valuation, and daily net profit margins stay
-                strictly hidden from staff accounts.
+              <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                Receive supplier Purchase Orders or complete factory Work Orders and watch live
+                stock quantities increment automatically without double entry.
               </p>
             </div>
 
-            {/* 05 */}
-            <div className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
+            <div className="md:col-span-2 surface-3d rounded-xl p-6 sm:p-7 hover:-translate-y-1">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-mono font-medium text-amber-600">05. Mobility</span>
-                <Smartphone className="w-5 h-5 text-amber-600" />
+                <span className="text-xs font-mono font-semibold text-sky-400">05. Anywhere</span>
+                <Smartphone className="w-5 h-5 text-sky-400" />
               </div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Mobile-First Counter Access
+              <h3 className="font-display font-bold text-lg text-white">
+                Desktop &amp; Mobile Counter Ready
               </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Responsive bottom navigation on phones and full-width tables on desktop so owners
-                check today&apos;s galla from anywhere.
+              <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                Manage shop counters, factory floors, and sales reps from phones, tablets, or
+                desktop billing stations with clean Back navigation everywhere.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* How It Works */}
-      <section id="how-it-works" className="py-16 bg-white border-y border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-xl mb-10">
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 tracking-tight">
-              Go Digital in Three Straightforward Steps
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="pt-5 border-t border-slate-200">
-              <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 01</div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Sign Up &amp; Set Up Your Dukaan
-              </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Complete the quick onboarding form, upload your shop logo, add GSTIN and items with
-                purchase price, selling price, and low-stock limits.
-              </p>
-            </div>
-
-            <div className="pt-5 border-t border-slate-200">
-              <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 02</div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Bill Customers &amp; Print Instantly
-              </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Search items, toggle GST on or off, print real thermal or A4 invoices, or send the
-                bill directly to your buyer&apos;s WhatsApp number.
-              </p>
-            </div>
-
-            <div className="pt-5 border-t border-slate-200">
-              <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 03</div>
-              <h3 className="font-display font-bold text-lg text-slate-900">
-                Verify Attendance, Overtime &amp; Profit
-              </h3>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Check staff live photo &amp; GPS check-ins, auto-calculate late penalties and hourly
-                overtime pay, and generate printable monthly salary slips.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Who It's For */}
-      <section id="who-its-for" className="py-16 lg:py-24">
+      {/* Who It's For — All 5 Business Categories */}
+      <section
+        id="industries"
+        className="py-16 lg:py-24 border-b border-sky-400/15"
+        style={{ background: 'linear-gradient(180deg, #030712 0%, #050E1E 100%)' }}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-12">
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 tracking-tight [text-wrap:balance]">
-              Built for Every Kind of Indian Retail Store
+            <p className="text-sm font-medium text-sky-400 mb-2">Industries Supported</p>
+            <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight [text-wrap:balance]">
+              Tailored for Every Retail Shop, Company &amp; Factory
             </h2>
-            <p className="text-slate-600 mt-3 text-base">
-              Whether you sell 15-rupee notebooks or 15,000-rupee silk sarees, Royal BizEdge adapts
-              to your units, tax rates, and counter team.
+            <p className="text-slate-300 mt-3 text-base">
+              Choose your business category during sign-up to activate the exact units, workflows,
+              and modules suited to your operations.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {RETAIL_SEGMENTS.map((seg) => (
               <div
                 key={seg.title}
-                className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
+                className="surface-3d rounded-xl overflow-hidden flex flex-col hover:-translate-y-1"
               >
-                <div className="aspect-[4/3] bg-slate-100 overflow-hidden">
+                <div className="aspect-[4/3] bg-slate-950 overflow-hidden relative">
                   {failedImages[seg.title] ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-indigo-50 to-slate-100 p-4 text-center">
-                      <Store className="w-8 h-8 text-indigo-700 mb-2" />
-                      <span className="text-xs font-semibold text-slate-700">{seg.title}</span>
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-sky-950 to-slate-950 p-4 text-center">
+                      <Store className="w-8 h-8 text-sky-400 mb-2" />
+                      <span className="text-xs font-semibold text-slate-200">{seg.title}</span>
                     </div>
                   ) : (
                     <img
@@ -398,35 +666,73 @@ export function LandingPage() {
                       className="w-full h-full object-cover"
                     />
                   )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050A14]/75 via-transparent to-transparent" />
                 </div>
-                <div className="p-5 flex-1 flex flex-col">
-                  <h3 className="font-display font-bold text-base text-slate-900">{seg.title}</h3>
-                  <p className="text-xs text-slate-500 mt-1">{seg.subtitle}</p>
-                  <ul className="mt-4 space-y-2 text-xs text-slate-600 flex-1">
-                    {seg.points.map((pt) => (
-                      <li key={pt} className="flex items-start gap-2">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <div className="p-5 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-display font-bold text-base text-white">{seg.title}</h3>
+                    <p className="text-xs text-slate-400 mt-1">{seg.subtitle}</p>
+                    <ul className="mt-4 space-y-2 text-xs text-slate-300">
+                      {seg.points.map((pt) => (
+                        <li key={pt} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openModal('trial', 'growth', seg.category)}
+                    className="mt-5 w-full py-2 px-3 text-xs font-semibold text-sky-300 bg-sky-400/10 hover:bg-sky-400/20 border border-sky-400/25 rounded-lg transition-colors"
+                  >
+                    Start as {seg.category.split(' ')[0]} Store
+                  </button>
                 </div>
               </div>
             ))}
           </div>
+
+          {/* 5th Special Category Wide Banner Card */}
+          <div className="mt-6 surface-3d rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-sky-400/35">
+            <div className="max-w-2xl">
+              <div className="text-xs font-mono font-semibold text-sky-400 mb-1.5">
+                Special Category · Companies, SMEs &amp; Manufacturing Units
+              </div>
+              <h3 className="font-display font-extrabold text-xl sm:text-2xl text-white">
+                Company, SME &amp; Factory Enterprise Edition
+              </h3>
+              <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                Includes everything in Retail plus dedicated B2B CRM Lead &amp; Deal Pipeline,
+                Vendor Directory, Purchase Orders with automatic stock-in, Factory Production Work
+                Orders, multi-department staff shifts, late penalties, and hourly overtime payroll.
+              </p>
+            </div>
+            <div className="shrink-0">
+              <button
+                type="button"
+                onClick={() => openModal('trial', 'pro', 'Company, SME & Factory')}
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Select Company / Factory
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Subscription Pricing Section */}
-      <section id="pricing" className="py-16 lg:py-24 bg-white border-t border-slate-200">
+      {/* Subscription Pricing Section (Exact ₹1,499 / ₹1,799 / ₹1,999 plans) */}
+      <section id="pricing" className="py-16 lg:py-24 border-b border-sky-400/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-12">
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 tracking-tight">
-              Simple, Transparent Indian Rupee Pricing
+            <p className="text-sm font-medium text-sky-400 mb-2">Transparent INR Plans</p>
+            <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight">
+              Simple Monthly Pricing for Shops &amp; Enterprises
             </h2>
-            <p className="text-slate-600 mt-3 text-base">
-              Pick a plan and onboard your shop in under a minute. Full access to all features
-              immediately upon sign-up.
+            <p className="text-slate-300 mt-3 text-base">
+              Pick the staff capacity that fits your business today and upgrade anytime. Every plan
+              unlocks instant onboarding with zero hidden fees.
             </p>
           </div>
 
@@ -434,37 +740,44 @@ export function LandingPage() {
             {SUBSCRIPTION_PLANS.map((plan) => (
               <div
                 key={plan.id}
-                className={`rounded-xl p-7 flex flex-col justify-between border ${
+                className={`rounded-2xl p-7 flex flex-col justify-between transition-all hover:-translate-y-1 ${
                   plan.highlighted
-                    ? 'border-indigo-700 bg-indigo-50/30 ring-1 ring-indigo-700/15'
-                    : 'border-slate-200 bg-white'
+                    ? 'surface-3d border-sky-400/60 shadow-[0_24px_60px_-15px_rgba(14,165,233,0.32)]'
+                    : 'surface-3d'
                 }`}
               >
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-display font-bold text-xl text-slate-900">{plan.name}</h3>
+                    <h3 className="font-display font-bold text-xl text-white">{plan.name}</h3>
                     {plan.highlighted && (
-                      <span className="text-xs font-semibold text-indigo-700">Most Popular</span>
+                      <span className="text-xs font-semibold text-sky-400">Most Popular</span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-600 mt-1">{plan.tagline}</p>
+                  <p className="text-xs text-slate-400 mt-1">{plan.tagline}</p>
 
-                  <div className="mt-5 pb-5 border-b border-slate-200 flex items-baseline gap-1 tabular-nums">
-                    <span className="font-display font-extrabold text-3xl text-slate-900">
+                  <div className="mt-5 pb-5 border-b border-sky-400/15 flex items-baseline gap-1 tabular-nums">
+                    <span className="font-display font-extrabold text-4xl text-white">
                       {formatINR(plan.priceMonthly)}
                     </span>
-                    <span className="text-sm text-slate-500">/month</span>
+                    <span className="text-sm text-slate-400">/month</span>
                   </div>
 
-                  <div className="py-3 border-b border-slate-100 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>Inventory Limit: <strong className="text-slate-900">{plan.maxProducts}</strong></span>
-                    <span>Staff Seats: <strong className="text-slate-900">{plan.maxStaff}</strong></span>
+                  <div className="py-3 border-b border-white/10 flex items-center justify-between text-xs text-slate-300 tabular-nums">
+                    <span>
+                      Inventory: <strong className="text-white">{plan.maxProducts}</strong>
+                    </span>
+                    <span>
+                      Staff Limit:{' '}
+                      <strong className="text-sky-300">
+                        {plan.maxStaff === 'Unlimited' ? 'Unlimited Staff' : `${plan.maxStaff} Staff`}
+                      </strong>
+                    </span>
                   </div>
 
-                  <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
+                  <ul className="mt-5 space-y-2.5 text-sm text-slate-300">
                     {plan.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2.5">
-                        <Check className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                        <Check className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -473,11 +786,17 @@ export function LandingPage() {
 
                 <button
                   type="button"
-                  onClick={() => setModalState({ open: true, tab: 'trial', plan: plan.id })}
-                  className={`mt-8 w-full py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors ${
+                  onClick={() =>
+                    openModal(
+                      'trial',
+                      plan.id,
+                      plan.id === 'pro' ? 'Company, SME & Factory' : 'Kirana & General Store'
+                    )
+                  }
+                  className={`mt-8 w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors ${
                     plan.highlighted
-                      ? 'bg-indigo-700 hover:bg-indigo-800 text-white'
-                      : 'bg-white border border-slate-300 hover:border-indigo-700 hover:text-indigo-700 text-slate-900'
+                      ? 'bg-sky-400 hover:bg-sky-300 text-slate-950'
+                      : 'bg-white/5 border border-sky-400/30 hover:border-sky-300 hover:bg-sky-400/10 text-white'
                   }`}
                 >
                   Choose {plan.name} Plan
@@ -488,16 +807,16 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Quiet Footer */}
-      <footer className="bg-slate-900 text-slate-300 py-12">
+      {/* Quiet Obsidian Footer */}
+      <footer className="bg-[#02050C] text-slate-300 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-slate-800">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-sky-400/15">
             <div className="md:col-span-2">
               <BrandLogo variant="dark" size="sm" />
               <p className="text-sm text-slate-400 mt-3 max-w-md leading-relaxed">
-                Royal BizEdge — Smart GST billing, automatic stock tracking, and live photo/GPS
-                staff attendance software built for Indian kirana stores, apparel outlets,
-                stationery shops, and hardware merchants.
+                Royal BizEdge — Smart GST billing, B2B CRM, automatic stock &amp; vendor purchase
+                orders, factory production batches, and live photo/GPS staff payroll for Indian
+                retail shops, companies, and factories.
               </p>
             </div>
 
@@ -505,25 +824,25 @@ export function LandingPage() {
               <div className="text-sm font-semibold text-white mb-3">Quick Links</div>
               <ul className="space-y-2 text-sm text-slate-400">
                 <li>
-                  <a href="#features" className="hover:text-white transition-colors">
-                    Features
+                  <a href="#enterprise" className="hover:text-sky-300 transition-colors">
+                    Companies &amp; Factories
                   </a>
                 </li>
                 <li>
-                  <a href="#how-it-works" className="hover:text-white transition-colors">
-                    How It Works
+                  <a href="#features" className="hover:text-sky-300 transition-colors">
+                    Capabilities
                   </a>
                 </li>
                 <li>
-                  <a href="#pricing" className="hover:text-white transition-colors">
+                  <a href="#pricing" className="hover:text-sky-300 transition-colors">
                     Pricing in INR
                   </a>
                 </li>
                 <li>
                   <button
                     type="button"
-                    onClick={() => setModalState({ open: true, tab: 'login', plan: 'growth' })}
-                    className="hover:text-white transition-colors"
+                    onClick={() => openModal('login', 'growth', 'Kirana & General Store')}
+                    className="hover:text-sky-300 transition-colors"
                   >
                     Dashboard Login
                   </button>
@@ -532,22 +851,25 @@ export function LandingPage() {
             </div>
 
             <div>
-              <div className="text-sm font-semibold text-white mb-3">Merchant Support</div>
+              <div className="text-sm font-semibold text-white mb-3">Client Support</div>
               <ul className="space-y-2 text-sm text-slate-400">
                 <li>support@royalbizedge.in</li>
                 <li className="tabular-nums">+91 731 408 2910</li>
                 <li>Indore · Bengaluru, India</li>
-                <li className="inline-flex items-center gap-1 text-xs text-slate-400 pt-1">
+                <li className="inline-flex items-center gap-1 text-xs text-sky-400 pt-1">
                   <IndianRupee className="w-3.5 h-3.5" />
-                  100% GST Ready Software
+                  100% GST Ready Enterprise Software
                 </li>
               </ul>
             </div>
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <div>© {new Date().getFullYear()} Royal BizEdge Retail Technologies Pvt. Ltd. All rights reserved.</div>
-            <div>Made for Indian Shopkeepers</div>
+            <div>
+              © {new Date().getFullYear()} Royal BizEdge Retail &amp; Enterprise Technologies Pvt.
+              Ltd. All rights reserved.
+            </div>
+            <div>Built for Indian Shops, Companies &amp; Factories</div>
           </div>
         </div>
       </footer>
@@ -556,6 +878,7 @@ export function LandingPage() {
         <LoginModal
           initialTab={modalState.tab}
           initialPlan={modalState.plan}
+          initialCategory={modalState.category}
           onClose={() => setModalState((s) => ({ ...s, open: false }))}
         />
       )}

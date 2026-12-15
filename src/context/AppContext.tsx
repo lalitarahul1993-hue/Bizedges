@@ -4,18 +4,23 @@ import type {
   AuthSession,
   BillItem,
   BusinessCategory,
+  CrmLead,
   GeoLocationStamp,
   Invoice,
   PaymentMethod,
   PlanId,
   PrintJob,
   Product,
+  PurchaseOrder,
+  PurchaseOrderStatus,
   SalarySlip,
   Shop,
   ShopStatus,
   StaffMember,
   TaxMode,
   ToastMessage,
+  Vendor,
+  WorkOrder,
 } from '../types';
 import { PLAN_FEES } from '../data/demoData';
 import {
@@ -36,6 +41,10 @@ interface PersistedState {
   staff: StaffMember[];
   attendance: AttendanceRecord[];
   salarySlips: SalarySlip[];
+  crmLeads: CrmLead[];
+  vendors: Vendor[];
+  purchaseOrders: PurchaseOrder[];
+  workOrders: WorkOrder[];
   session: AuthSession | null;
 }
 
@@ -47,6 +56,10 @@ function buildEmptyState(): PersistedState {
     staff: [],
     attendance: [],
     salarySlips: [],
+    crmLeads: [],
+    vendors: [],
+    purchaseOrders: [],
+    workOrders: [],
     session: null,
   };
 }
@@ -68,6 +81,10 @@ function loadState(): PersistedState {
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       salarySlips: Array.isArray(parsed.salarySlips) ? parsed.salarySlips : [],
+      crmLeads: Array.isArray(parsed.crmLeads) ? parsed.crmLeads : [],
+      vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
+      purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
+      workOrders: Array.isArray(parsed.workOrders) ? parsed.workOrders : [],
       session: parsed.session ?? null,
     };
   } catch {
@@ -111,6 +128,10 @@ interface AppContextValue {
   staff: StaffMember[];
   attendance: AttendanceRecord[];
   salarySlips: SalarySlip[];
+  crmLeads: CrmLead[];
+  vendors: Vendor[];
+  purchaseOrders: PurchaseOrder[];
+  workOrders: WorkOrder[];
   session: AuthSession | null;
   activeShop: Shop | null;
   activeStaff: StaffMember | null;
@@ -135,7 +156,9 @@ interface AppContextValue {
   // Shop Profile
   updateShopProfile: (
     shopId: string,
-    updates: Partial<Pick<Shop, 'name' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>>
+    updates: Partial<
+      Pick<Shop, 'name' | 'category' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>
+    >
   ) => void;
 
   // Inventory
@@ -173,6 +196,28 @@ interface AppContextValue {
     bonus: number;
   }) => SalarySlip;
   updateSalarySlipStatus: (slipId: string, status: SalarySlip['status']) => void;
+
+  // Enterprise CRM
+  addCrmLead: (lead: Omit<CrmLead, 'id' | 'activities' | 'createdAt'>) => CrmLead;
+  updateCrmLead: (leadId: string, updates: Partial<Omit<CrmLead, 'id' | 'shopId'>>) => void;
+  addCrmActivity: (leadId: string, text: string, author: string) => void;
+  deleteCrmLead: (leadId: string) => void;
+
+  // Enterprise Vendors, Purchase Orders & Factory Work Orders
+  addVendor: (vendor: Omit<Vendor, 'id' | 'createdAt'>) => Vendor;
+  updateVendor: (vendorId: string, updates: Partial<Omit<Vendor, 'id' | 'shopId'>>) => void;
+  deleteVendor: (vendorId: string) => void;
+  addPurchaseOrder: (
+    po: Omit<PurchaseOrder, 'id' | 'poNumber' | 'totalAmount' | 'createdAt'>
+  ) => PurchaseOrder;
+  updatePurchaseOrderStatus: (poId: string, status: PurchaseOrderStatus) => void;
+  deletePurchaseOrder: (poId: string) => void;
+  addWorkOrder: (
+    wo: Omit<WorkOrder, 'id' | 'orderNumber' | 'createdAt' | 'stockedIn'>
+  ) => WorkOrder;
+  updateWorkOrder: (woId: string, updates: Partial<Omit<WorkOrder, 'id' | 'shopId'>>) => void;
+  completeWorkOrderAndStockIn: (woId: string) => void;
+  deleteWorkOrder: (woId: string) => void;
 
   // Printing & Toasts
   triggerPrintInvoice: (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => void;
@@ -433,7 +478,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateShopProfile = (
     shopId: string,
-    updates: Partial<Pick<Shop, 'name' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>>
+    updates: Partial<
+      Pick<Shop, 'name' | 'category' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>
+    >
   ) => {
     setState((prev) => ({
       ...prev,
@@ -763,6 +810,225 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pushToast(`Salary slip marked as ${status}`, 'success');
   };
 
+  // --- Enterprise CRM Actions ---
+  const addCrmLead = (leadInput: Omit<CrmLead, 'id' | 'activities' | 'createdAt'>): CrmLead => {
+    const newLead: CrmLead = {
+      ...leadInput,
+      id: `crm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: todayISODate(),
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          date: todayISODate(),
+          text: `Lead created at stage "${leadInput.stage.toUpperCase()}"`,
+          author: state.session?.name || 'Admin',
+        },
+      ],
+    };
+    setState((prev) => ({ ...prev, crmLeads: [newLead, ...prev.crmLeads] }));
+    pushToast(`Added CRM account "${newLead.companyName}"`, 'success');
+    return newLead;
+  };
+
+  const updateCrmLead = (leadId: string, updates: Partial<Omit<CrmLead, 'id' | 'shopId'>>) => {
+    setState((prev) => ({
+      ...prev,
+      crmLeads: prev.crmLeads.map((l) => (l.id === leadId ? { ...l, ...updates } : l)),
+    }));
+    pushToast('CRM record updated', 'success');
+  };
+
+  const addCrmActivity = (leadId: string, text: string, author: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      crmLeads: prev.crmLeads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              activities: [
+                {
+                  id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 4)}`,
+                  date: todayISODate(),
+                  text: trimmed,
+                  author,
+                },
+                ...l.activities,
+              ],
+            }
+          : l
+      ),
+    }));
+    pushToast('Follow-up note logged', 'success');
+  };
+
+  const deleteCrmLead = (leadId: string) => {
+    setState((prev) => ({
+      ...prev,
+      crmLeads: prev.crmLeads.filter((l) => l.id !== leadId),
+    }));
+    pushToast('CRM lead removed', 'info');
+  };
+
+  // --- Enterprise Vendors, Purchase Orders & Factory Work Orders ---
+  const addVendor = (vendorInput: Omit<Vendor, 'id' | 'createdAt'>): Vendor => {
+    const newVendor: Vendor = {
+      ...vendorInput,
+      id: `ven-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, vendors: [newVendor, ...prev.vendors] }));
+    pushToast(`Added vendor "${newVendor.name}"`, 'success');
+    return newVendor;
+  };
+
+  const updateVendor = (vendorId: string, updates: Partial<Omit<Vendor, 'id' | 'shopId'>>) => {
+    setState((prev) => ({
+      ...prev,
+      vendors: prev.vendors.map((v) => (v.id === vendorId ? { ...v, ...updates } : v)),
+    }));
+    pushToast('Vendor details updated', 'success');
+  };
+
+  const deleteVendor = (vendorId: string) => {
+    setState((prev) => ({
+      ...prev,
+      vendors: prev.vendors.filter((v) => v.id !== vendorId),
+    }));
+    pushToast('Vendor removed', 'info');
+  };
+
+  const addPurchaseOrder = (
+    poInput: Omit<PurchaseOrder, 'id' | 'poNumber' | 'totalAmount' | 'createdAt'>
+  ): PurchaseOrder => {
+    const count = state.purchaseOrders.filter((p) => p.shopId === poInput.shopId).length;
+    const today = todayISODate();
+    const newPO: PurchaseOrder = {
+      ...poInput,
+      id: `po-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      poNumber: `PO-${today.slice(0, 4)}-${101 + count}`,
+      totalAmount: Math.round(poInput.quantity * poInput.unitCost * 100) / 100,
+      createdAt: today,
+    };
+    setState((prev) => ({ ...prev, purchaseOrders: [newPO, ...prev.purchaseOrders] }));
+    pushToast(`Purchase Order ${newPO.poNumber} created`, 'success');
+    return newPO;
+  };
+
+  const updatePurchaseOrderStatus = (poId: string, status: PurchaseOrderStatus) => {
+    const existing = state.purchaseOrders.find((p) => p.id === poId);
+    if (!existing) return;
+    const shouldRestock = status === 'received' && existing.status !== 'received' && Boolean(existing.productId);
+
+    setState((prev) => ({
+      ...prev,
+      purchaseOrders: prev.purchaseOrders.map((p) =>
+        p.id === poId
+          ? {
+              ...p,
+              status,
+              receivedAt: status === 'received' ? todayISODate() : p.receivedAt,
+            }
+          : p
+      ),
+      products: shouldRestock
+        ? prev.products.map((prod) =>
+            prod.id === existing.productId
+              ? { ...prod, stock: Math.round((prod.stock + existing.quantity) * 100) / 100 }
+              : prod
+          )
+        : prev.products,
+    }));
+
+    if (shouldRestock) {
+      pushToast(
+        `${existing.poNumber} received — +${existing.quantity} ${existing.unit} auto-added to stock`,
+        'success'
+      );
+    } else {
+      pushToast(`${existing.poNumber} marked as ${status}`, 'info');
+    }
+  };
+
+  const deletePurchaseOrder = (poId: string) => {
+    setState((prev) => ({
+      ...prev,
+      purchaseOrders: prev.purchaseOrders.filter((p) => p.id !== poId),
+    }));
+    pushToast('Purchase Order deleted', 'info');
+  };
+
+  const addWorkOrder = (
+    woInput: Omit<WorkOrder, 'id' | 'orderNumber' | 'createdAt' | 'stockedIn'>
+  ): WorkOrder => {
+    const count = state.workOrders.filter((w) => w.shopId === woInput.shopId).length;
+    const today = todayISODate();
+    const newWO: WorkOrder = {
+      ...woInput,
+      id: `wo-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      orderNumber: `WO-${today.slice(0, 4)}-${201 + count}`,
+      createdAt: today,
+      stockedIn: false,
+    };
+    setState((prev) => ({ ...prev, workOrders: [newWO, ...prev.workOrders] }));
+    pushToast(`Production Work Order ${newWO.orderNumber} scheduled`, 'success');
+    return newWO;
+  };
+
+  const updateWorkOrder = (woId: string, updates: Partial<Omit<WorkOrder, 'id' | 'shopId'>>) => {
+    setState((prev) => ({
+      ...prev,
+      workOrders: prev.workOrders.map((w) => (w.id === woId ? { ...w, ...updates } : w)),
+    }));
+    pushToast('Work Order updated', 'success');
+  };
+
+  const completeWorkOrderAndStockIn = (woId: string) => {
+    const existing = state.workOrders.find((w) => w.id === woId);
+    if (!existing) return;
+    const qtyToAdd = existing.completedQty > 0 ? existing.completedQty : existing.targetQty;
+    const shouldAddStock = Boolean(existing.productId) && !existing.stockedIn;
+
+    setState((prev) => ({
+      ...prev,
+      workOrders: prev.workOrders.map((w) =>
+        w.id === woId
+          ? {
+              ...w,
+              status: 'completed',
+              completedQty: qtyToAdd,
+              stockedIn: shouldAddStock ? true : w.stockedIn,
+            }
+          : w
+      ),
+      products: shouldAddStock
+        ? prev.products.map((prod) =>
+            prod.id === existing.productId
+              ? { ...prod, stock: Math.round((prod.stock + qtyToAdd) * 100) / 100 }
+              : prod
+          )
+        : prev.products,
+    }));
+
+    if (shouldAddStock) {
+      pushToast(
+        `${existing.orderNumber} completed — +${qtyToAdd} ${existing.unit} added to finished stock`,
+        'success'
+      );
+    } else {
+      pushToast(`${existing.orderNumber} marked completed`, 'success');
+    }
+  };
+
+  const deleteWorkOrder = (woId: string) => {
+    setState((prev) => ({
+      ...prev,
+      workOrders: prev.workOrders.filter((w) => w.id !== woId),
+    }));
+    pushToast('Work Order deleted', 'info');
+  };
+
   const triggerPrintInvoice = (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => {
     setPrintJob({ type: 'invoice', invoice, shop, format });
   };
@@ -791,6 +1057,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         staff: state.staff,
         attendance: state.attendance,
         salarySlips: state.salarySlips,
+        crmLeads: state.crmLeads,
+        vendors: state.vendors,
+        purchaseOrders: state.purchaseOrders,
+        workOrders: state.workOrders,
         session: state.session,
         activeShop,
         activeStaff,
@@ -816,6 +1086,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         staffCheckOut,
         generateSalarySlip,
         updateSalarySlipStatus,
+        addCrmLead,
+        updateCrmLead,
+        addCrmActivity,
+        deleteCrmLead,
+        addVendor,
+        updateVendor,
+        deleteVendor,
+        addPurchaseOrder,
+        updatePurchaseOrderStatus,
+        deletePurchaseOrder,
+        addWorkOrder,
+        updateWorkOrder,
+        completeWorkOrderAndStockIn,
+        deleteWorkOrder,
         triggerPrintInvoice,
         triggerPrintSalarySlip,
         clearPrintJob,

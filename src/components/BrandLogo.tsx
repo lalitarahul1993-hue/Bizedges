@@ -15,7 +15,7 @@ export function BrandLogo({ variant = 'light', size = 'md' }: BrandLogoProps) {
   if (variant === 'dark') {
     return (
       <span className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-        <span className="inline-flex items-center justify-center bg-white rounded-lg px-1.5 py-0.5 shrink-0">
+        <span className="inline-flex items-center justify-center bg-white rounded-lg px-1.5 py-0.5 shrink-0 shadow-sm">
           <span className={`${box} overflow-hidden inline-flex items-center justify-center`}>
             <img
               src="/assets/aistudio/1796744435243_ca1e2260.png"
@@ -25,7 +25,7 @@ export function BrandLogo({ variant = 'light', size = 'md' }: BrandLogoProps) {
           </span>
         </span>
         <span className="font-display font-extrabold text-lg tracking-tight text-white">
-          Royal BizEdge
+          Royal <span className="text-sky-400">BizEdge</span>
         </span>
       </span>
     );
@@ -41,7 +41,7 @@ export function BrandLogo({ variant = 'light', size = 'md' }: BrandLogoProps) {
         />
       </span>
       <span className="font-display font-extrabold text-lg tracking-tight text-slate-900">
-        Royal <span className="text-indigo-700">BizEdge</span>
+        Royal <span className="text-sky-600">BizEdge</span>
       </span>
     </span>
   );

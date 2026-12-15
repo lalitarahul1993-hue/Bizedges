@@ -9,7 +9,7 @@ interface AdminInventoryProps {
   products: Product[];
 }
 
-const UNITS: ProductUnit[] = ['pcs', 'kg', 'litre', 'pack', 'box', 'metre'];
+const UNITS: ProductUnit[] = ['pcs', 'kg', 'litre', 'pack', 'box', 'metre', 'ton', 'set', 'roll'];
 const GST_RATES: GstRate[] = [0, 5, 12, 18, 28];
 
 interface FormState {

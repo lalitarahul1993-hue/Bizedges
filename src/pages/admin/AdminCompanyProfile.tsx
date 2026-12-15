@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
 import { Building2, Save, Trash2, Upload } from 'lucide-react';
-import type { Shop } from '../../types';
+import type { BusinessCategory, Shop } from '../../types';
 import { useApp } from '../../context/AppContext';
+
+const CATEGORIES: BusinessCategory[] = [
+  'Kirana & General Store',
+  'Clothing & Garments',
+  'Stationery & Books',
+  'Electronics & Hardware',
+  'Company, SME & Factory',
+];
 
 interface AdminCompanyProfileProps {
   shop: Shop;
@@ -11,6 +19,7 @@ export function AdminCompanyProfile({ shop }: AdminCompanyProfileProps) {
   const { updateShopProfile } = useApp();
 
   const [name, setName] = useState(shop.name);
+  const [category, setCategory] = useState<BusinessCategory>(shop.category);
   const [gstin, setGstin] = useState(shop.gstin);
   const [phone, setPhone] = useState(shop.phone);
   const [address, setAddress] = useState(shop.address);
@@ -34,6 +43,7 @@ export function AdminCompanyProfile({ shop }: AdminCompanyProfileProps) {
     if (!name.trim()) return;
     updateShopProfile(shop.id, {
       name: name.trim(),
+      category,
       gstin: gstin.trim().toUpperCase(),
       phone: phone.trim(),
       address: address.trim(),
@@ -100,9 +110,9 @@ export function AdminCompanyProfile({ shop }: AdminCompanyProfileProps) {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
+            <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Shop / Business Name
+                Shop / Company / Factory Name
               </label>
               <input
                 type="text"
@@ -111,6 +121,23 @@ export function AdminCompanyProfile({ shop }: AdminCompanyProfileProps) {
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                 required
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Business Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as BusinessCategory)}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
