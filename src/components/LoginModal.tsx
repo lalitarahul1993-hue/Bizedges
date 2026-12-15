@@ -92,7 +92,7 @@ export function LoginModal({
       aria-modal="true"
       aria-label="Royal BizEdge Account Access"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div className="bg-white text-slate-900 border border-slate-200 rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
           <div className="flex items-center gap-2.5">
             <button
@@ -156,7 +156,7 @@ export function LoginModal({
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Enter your email or staff login ID"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
                   required
                 />
               </div>
@@ -167,7 +167,7 @@ export function LoginModal({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
                   required
                 />
               </div>
@@ -188,7 +188,7 @@ export function LoginModal({
 
               <div className="pt-2 text-[11px] text-slate-600 space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-3">
                 <div className="font-semibold text-slate-800">Platform Super Admin Access</div>
-                <div className="font-mono">superadmin@royalbizedge.in / super123</div>
+                <div className="font-mono text-slate-900">superadmin@royalbizedge.in / super123</div>
                 <div className="text-slate-500 pt-1">
                   New shop owners: switch to <strong>New Client Sign Up</strong> above to onboard your shop and unlock all services immediately.
                 </div>
@@ -225,7 +225,7 @@ export function LoginModal({
                     placeholder={
                       isEnterprise ? 'e.g. Apex Precision Industries Pvt Ltd' : 'e.g. Verma General Store'
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
@@ -238,7 +238,7 @@ export function LoginModal({
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
                     placeholder="e.g. Amit Verma"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
@@ -252,7 +252,7 @@ export function LoginModal({
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
                     placeholder="owner@company.in"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
@@ -263,7 +263,7 @@ export function LoginModal({
                     value={ownerPhone}
                     onChange={(e) => setOwnerPhone(e.target.value)}
                     placeholder="10-digit number"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
@@ -275,10 +275,10 @@ export function LoginModal({
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as BusinessCategory)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   >
                     {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
+                      <option key={c} value={c} className="text-black bg-white">
                         {c}
                       </option>
                     ))}
@@ -289,11 +289,11 @@ export function LoginModal({
                   <select
                     value={plan}
                     onChange={(e) => setPlan(e.target.value as PlanId)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   >
-                    <option value="basic">Basic — ₹1,499/month (10 Staff)</option>
-                    <option value="growth">Growth — ₹1,799/month (20 Staff)</option>
-                    <option value="pro">Pro — ₹1,999/month (Unlimited Staff)</option>
+                    <option value="basic" className="text-black bg-white">Basic — ₹1,499/month (10 Staff)</option>
+                    <option value="growth" className="text-black bg-white">Growth — ₹1,799/month (20 Staff)</option>
+                    <option value="pro" className="text-black bg-white">Pro — ₹1,999/month (Unlimited Staff)</option>
                   </select>
                 </div>
               </div>
@@ -308,7 +308,7 @@ export function LoginModal({
                     value={gstin}
                     onChange={(e) => setGstin(e.target.value)}
                     placeholder="23AABCS1429B1Z5"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm font-mono text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
@@ -318,7 +318,7 @@ export function LoginModal({
                     value={ownerPassword}
                     onChange={(e) => setOwnerPassword(e.target.value)}
                     placeholder="Min 4 characters"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />
                 </div>
@@ -337,7 +337,7 @@ export function LoginModal({
                       ? 'Plot No., Industrial Area / Corporate Park, City, State'
                       : 'Shop No., Market Road, City, State'
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                  className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   required
                 />
               </div>
