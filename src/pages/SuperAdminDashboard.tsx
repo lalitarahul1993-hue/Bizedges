@@ -27,14 +27,7 @@ const CATEGORIES: BusinessCategory[] = [
   'Electronics & Hardware',
 ];
 
-const MONTHLY_GROWTH = [
-  { month: 'Jul', shops: 2, mrr: 3798 },
-  { month: 'Aug', shops: 3, mrr: 5297 },
-  { month: 'Sep', shops: 4, mrr: 7296 },
-  { month: 'Oct', shops: 5, mrr: 9095 },
-  { month: 'Nov', shops: 5, mrr: 9095 },
-  { month: 'Dec', shops: 6, mrr: 9095 },
-];
+type SuperTab = 'overview' | 'shops' | 'analytics';
 
 export function SuperAdminDashboard() {
   const navigate = useNavigate();
@@ -44,13 +37,15 @@ export function SuperAdminDashboard() {
     updateShopPlan,
     extendShopExpiry,
     toggleShopStatus,
-    quickLoginDemo,
+    openShopAsOwner,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'shops' | 'analytics'>('overview');
+  const [activeTab, setActiveTab] = useState<SuperTab>('overview');
+  const [tabHistory, setTabHistory] = useState<SuperTab[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended' | 'expiring'>('all');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addError, setAddError] = useState('');
 
   // Add Shop Form state
   const [shopName, setShopName] = useState('');
@@ -62,6 +57,23 @@ export function SuperAdminDashboard() {
   const [plan, setPlan] = useState<PlanId>('growth');
   const [gstin, setGstin] = useState('');
   const [address, setAddress] = useState('');
+
+  const handleSelectTab = (next: string) => {
+    const nextTab = next as SuperTab;
+    if (nextTab === activeTab) return;
+    setTabHistory((prev) => [...prev, activeTab]);
+    setActiveTab(nextTab);
+  };
+
+  const handleBack = () => {
+    if (tabHistory.length > 0) {
+      const prevTab = tabHistory[tabHistory.length - 1];
+      setTabHistory((prev) => prev.slice(0, -1));
+      setActiveTab(prevTab);
+    } else {
+      navigate('/');
+    }
+  };
 
   const metrics = useMemo(() => {
     const totalShops = shops.length;
@@ -116,8 +128,8 @@ export function SuperAdminDashboard() {
 
   const handleAddShopSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!shopName.trim() || !ownerName.trim() || !ownerEmail.trim()) return;
-    addShop({
+    setAddError('');
+    const res = addShop({
       name: shopName,
       ownerName,
       ownerEmail,
@@ -128,6 +140,10 @@ export function SuperAdminDashboard() {
       gstin,
       address: address || 'Main Market Road, India',
     });
+    if (!res.ok) {
+      setAddError(res.error || 'Could not onboard shop.');
+      return;
+    }
     setShopName('');
     setOwnerName('');
     setOwnerEmail('');
@@ -138,7 +154,7 @@ export function SuperAdminDashboard() {
   };
 
   const handleInspectShop = (shopId: string) => {
-    quickLoginDemo('admin', shopId);
+    openShopAsOwner(shopId);
     navigate('/admin');
   };
 
@@ -154,24 +170,29 @@ export function SuperAdminDashboard() {
     { id: 'analytics', label: 'Revenue Analytics', shortLabel: 'Analytics', icon: BarChart3 },
   ];
 
-  // Dynamic latest month reflects real MRR
-  const chartData = MONTHLY_GROWTH.map((pt, idx) =>
-    idx === MONTHLY_GROWTH.length - 1 ? { ...pt, shops: metrics.totalShops, mrr: metrics.mrr } : pt
-  );
-  const maxMrr = Math.max(...chartData.map((d) => d.mrr), 1000);
+  const planChartBars = [
+    { label: 'Basic (₹1,499)', count: planBreakdown.basic.count, mrr: planBreakdown.basic.mrr },
+    { label: 'Growth (₹1,799)', count: planBreakdown.growth.count, mrr: planBreakdown.growth.mrr },
+    { label: 'Pro (₹1,999)', count: planBreakdown.pro.count, mrr: planBreakdown.pro.mrr },
+  ];
+  const maxPlanMrr = Math.max(...planChartBars.map((b) => b.mrr), 1999);
 
   return (
     <DashboardShell
       roleLabel="Super Admin Console"
-      workspaceName="BizEdge Platform"
+      workspaceName="Royal BizEdge Platform"
       workspaceSubtext="Multi-Tenant SaaS Control"
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={(id) => setActiveTab(id as 'overview' | 'shops' | 'analytics')}
+      onSelectTab={handleSelectTab}
+      onBack={handleBack}
       headerAction={
         <button
           type="button"
-          onClick={() => setShowAddModal(true)}
+          onClick={() => {
+            setAddError('');
+            setShowAddModal(true);
+          }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -204,8 +225,8 @@ export function SuperAdminDashboard() {
           </div>
           <div className="text-xs text-emerald-700 mt-1">
             {metrics.totalShops > 0
-              ? `${Math.round((metrics.activeCount / metrics.totalShops) * 100)}% retention rate`
-              : '0% active'}
+              ? `${Math.round((metrics.activeCount / metrics.totalShops) * 100)}% active`
+              : 'Waiting for first client'}
           </div>
         </div>
 
@@ -237,56 +258,69 @@ export function SuperAdminDashboard() {
       {/* Overview / Analytics Charts */}
       {(activeTab === 'overview' || activeTab === 'analytics') && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
-          {/* MRR Growth Bar Chart */}
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="font-display font-bold text-base text-slate-900">
-                  Monthly Recurring Revenue &amp; Shop Signups
+                  Live MRR by Subscription Tier
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Live SaaS subscription growth across Indian retail clients
+                  Computed in real time from onboarded Royal BizEdge client shops
                 </p>
               </div>
               <div className="text-right tabular-nums">
-                <div className="text-xs text-slate-500">Current MRR</div>
+                <div className="text-xs text-slate-500">Active MRR</div>
                 <div className="font-display font-bold text-emerald-700 text-base">
                   {formatINR(metrics.mrr)}
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-6 gap-3 items-end h-48 pt-4">
-              {chartData.map((bar) => {
-                const heightPct = Math.max(14, Math.round((bar.mrr / maxMrr) * 100));
-                return (
-                  <div key={bar.month} className="flex flex-col items-center h-full justify-end">
-                    <div className="text-[11px] font-mono text-slate-600 tabular-nums mb-1.5">
-                      {formatINR(bar.mrr)}
+            {shops.length === 0 ? (
+              <div className="h-44 flex flex-col items-center justify-center text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                <p>No shops onboarded yet.</p>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="mt-3 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
+                >
+                  Onboard First Client Shop
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-6 items-end h-48 pt-4">
+                {planChartBars.map((bar) => {
+                  const heightPct = bar.mrr > 0 ? Math.max(16, Math.round((bar.mrr / maxPlanMrr) * 100)) : 4;
+                  return (
+                    <div key={bar.label} className="flex flex-col items-center h-full justify-end">
+                      <div className="text-xs font-mono font-semibold text-slate-700 tabular-nums mb-1.5">
+                        {formatINR(bar.mrr)}
+                      </div>
+                      <div className="w-full max-w-[64px] bg-slate-100 rounded-t-md flex items-end h-32 overflow-hidden">
+                        <div
+                          className="w-full bg-indigo-700 rounded-t-md transition-all duration-300"
+                          style={{ height: `${heightPct}%` }}
+                        />
+                      </div>
+                      <div className="text-xs font-medium text-slate-800 mt-2 text-center">
+                        {bar.label}
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums">
+                        {bar.count} {bar.count === 1 ? 'shop' : 'shops'}
+                      </div>
                     </div>
-                    <div className="w-full max-w-[44px] bg-slate-100 rounded-t-md flex items-end h-32 overflow-hidden">
-                      <div
-                        className="w-full bg-indigo-700 rounded-t-md transition-all duration-300"
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </div>
-                    <div className="text-xs font-medium text-slate-700 mt-2">{bar.month}</div>
-                    <div className="text-[10px] text-slate-400 tabular-nums">{bar.shops} shops</div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Plan Mix & Category Summary */}
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
             <div>
               <h2 className="font-display font-bold text-base text-slate-900">
                 Subscription Plan Distribution
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Active revenue contribution by tier
-              </p>
+              <p className="text-xs text-slate-500 mt-0.5">Active revenue contribution by tier</p>
 
               <div className="mt-5 space-y-4">
                 {(['pro', 'growth', 'basic'] as PlanId[]).map((pid) => {
@@ -320,14 +354,18 @@ export function SuperAdminDashboard() {
 
             <div className="mt-6 pt-4 border-t border-slate-200">
               <div className="text-xs font-semibold text-slate-700 mb-2.5">Shops by Retail Category</div>
-              <div className="space-y-1.5 text-xs">
-                {categoryBreakdown.map(([cat, count]) => (
-                  <div key={cat} className="flex items-center justify-between text-slate-600 tabular-nums">
-                    <span>{cat}</span>
-                    <span className="font-semibold text-slate-900">{count}</span>
-                  </div>
-                ))}
-              </div>
+              {categoryBreakdown.length === 0 ? (
+                <div className="text-xs text-slate-400">Categories appear once clients sign up.</div>
+              ) : (
+                <div className="space-y-1.5 text-xs">
+                  {categoryBreakdown.map(([cat, count]) => (
+                    <div key={cat} className="flex items-center justify-between text-slate-600 tabular-nums">
+                      <span>{cat}</span>
+                      <span className="font-semibold text-slate-900">{count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -342,7 +380,7 @@ export function SuperAdminDashboard() {
                 Onboarded Client Shops
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Upgrade plans, extend subscription validity, or suspend/activate store access
+                Every client registered via public signup or Super Admin appears here live
               </p>
             </div>
 
@@ -400,8 +438,10 @@ export function SuperAdminDashboard() {
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredShops.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
-                      No shops match your current filter.
+                    <td colSpan={7} className="py-12 text-center text-sm text-slate-500">
+                      {shops.length === 0
+                        ? 'No client shops onboarded yet. Clients can sign up on the landing page or you can add one above.'
+                        : 'No shops match your current filter.'}
                     </td>
                   </tr>
                 ) : (
@@ -531,9 +571,10 @@ export function SuperAdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
+                Close
               </button>
             </div>
 
@@ -652,6 +693,12 @@ export function SuperAdminDashboard() {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                 />
               </div>
+
+              {addError && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                  {addError}
+                </p>
+              )}
 
               <div className="pt-2 flex justify-end gap-2.5">
                 <button

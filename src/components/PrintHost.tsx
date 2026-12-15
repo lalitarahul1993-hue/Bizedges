@@ -1,8 +1,35 @@
+import { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatDateIN, formatINR } from '../utils/formatters';
 
 export function PrintHost() {
-  const { printJob } = useApp();
+  const { printJob, clearPrintJob } = useApp();
+
+  useEffect(() => {
+    if (!printJob) return;
+
+    const handleAfterPrint = () => {
+      clearPrintJob();
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+
+    let raf2 = 0;
+    let timer = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        timer = window.setTimeout(() => {
+          window.print();
+        }, 120);
+      });
+    });
+
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(timer);
+    };
+  }, [printJob, clearPrintJob]);
 
   if (!printJob) return null;
 
@@ -11,7 +38,7 @@ export function PrintHost() {
     const isThermal = format === 'thermal';
 
     return (
-      <div className={`hidden print-show bg-white text-slate-900 ${isThermal ? 'print-thermal' : 'print-a4'}`}>
+      <div className={`print-only-root bg-white text-slate-900 ${isThermal ? 'print-thermal' : 'print-a4'}`}>
         {isThermal ? (
           <div className="p-2 font-mono text-[11px] leading-snug">
             <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
@@ -105,6 +132,9 @@ export function PrintHost() {
                 {shop.invoiceFooter}
               </div>
             )}
+            <div className="text-center text-[8px] text-slate-400 mt-2">
+              Powered by Royal BizEdge
+            </div>
           </div>
         ) : (
           <div className="p-6 text-sm text-slate-900">
@@ -235,10 +265,10 @@ export function PrintHost() {
     );
   }
 
-  // Salary Slip Print View
+  // Salary Slip Print View (with Late Penalty & Hourly Overtime Breakdown)
   const { slip, shop, staff } = printJob;
   return (
-    <div className="hidden print-show bg-white text-slate-900 p-8 print-a4">
+    <div className="print-only-root bg-white text-slate-900 p-8 print-a4">
       <div className="border border-slate-300 rounded-lg p-6">
         <div className="flex items-start justify-between border-b border-slate-300 pb-4 mb-5">
           <div>
@@ -263,8 +293,10 @@ export function PrintHost() {
             <div className="font-semibold text-sm text-slate-900">{staff.roleTitle}</div>
           </div>
           <div>
-            <div className="text-slate-500">Phone Number</div>
-            <div className="font-medium text-slate-900">+91 {staff.phone}</div>
+            <div className="text-slate-500">Shift Timing</div>
+            <div className="font-medium text-slate-900 font-mono">
+              {staff.shiftCheckIn} – {staff.shiftCheckOut}
+            </div>
           </div>
           <div>
             <div className="text-slate-500">Attendance Summary</div>
@@ -295,13 +327,29 @@ export function PrintHost() {
               </td>
             </tr>
             <tr>
+              <td className="border border-slate-300 px-3 py-2">
+                Overtime Earnings ({slip.overtimeHoursTotal} hrs @ {formatINR(staff.overtimeRatePerHour)}/hr)
+              </td>
+              <td className="border border-slate-300 px-3 py-2 text-right text-emerald-700">
+                + {formatINR(slip.overtimePayTotal, true)}
+              </td>
+            </tr>
+            <tr>
               <td className="border border-slate-300 px-3 py-2">Incentive / Festival Bonus</td>
               <td className="border border-slate-300 px-3 py-2 text-right text-emerald-700">
                 + {formatINR(slip.bonus, true)}
               </td>
             </tr>
             <tr>
-              <td className="border border-slate-300 px-3 py-2">Deductions / Advance Adjustment</td>
+              <td className="border border-slate-300 px-3 py-2">
+                Late Check-In Penalty ({slip.lateDays} late {slip.lateDays === 1 ? 'day' : 'days'})
+              </td>
+              <td className="border border-slate-300 px-3 py-2 text-right text-rose-700">
+                - {formatINR(slip.latePenaltyTotal, true)}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-slate-300 px-3 py-2">Other Deductions / Advance</td>
               <td className="border border-slate-300 px-3 py-2 text-right text-rose-700">
                 - {formatINR(slip.deductions, true)}
               </td>

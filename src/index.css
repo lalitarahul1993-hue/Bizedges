@@ -37,7 +37,11 @@
   background: #94a3b8;
 }
 
-/* Print-ready Invoice & Salary Slip CSS */
+/* Unlayered print-ready rules (guaranteed to override Tailwind v4 @layer utilities) */
+.print-only-root {
+  display: none;
+}
+
 @media print {
   @page {
     margin: 10mm;
@@ -48,16 +52,22 @@
   body {
     background: #ffffff !important;
     color: #0f172a !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
   .print-hide {
     display: none !important;
   }
 
-  .print-show {
+  .print-only-root {
     display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
   }
 
   .print-thermal {

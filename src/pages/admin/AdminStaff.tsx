@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   Clock,
+  Edit3,
   FileSpreadsheet,
+  MapPin,
   Plus,
   Printer,
   Trash2,
@@ -24,36 +27,53 @@ interface AdminStaffProps {
 export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffProps) {
   const {
     addStaffMember,
+    updateStaffMember,
     deleteStaffMember,
-    markAttendanceManual,
     generateSalarySlip,
     updateSalarySlipStatus,
     triggerPrintSalarySlip,
   } = useApp();
 
   const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll'>('directory');
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showStaffModal, setShowStaffModal] = useState(false);
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [staffError, setStaffError] = useState('');
   const [showSlipModal, setShowSlipModal] = useState(false);
+  const [proofRecord, setProofRecord] = useState<AttendanceRecord | null>(null);
 
-  // Add Staff Form
+  // Add / Edit Staff Form (with Shift Check-In/Out, Late Penalty & Hourly Overtime Rate)
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [roleTitle, setRoleTitle] = useState('Billing & Sales Executive');
   const [monthlySalary, setMonthlySalary] = useState('15000');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('staff123');
+  const [shiftCheckIn, setShiftCheckIn] = useState('09:30');
+  const [shiftCheckOut, setShiftCheckOut] = useState('18:30');
+  const [lateGraceMinutes, setLateGraceMinutes] = useState('10');
+  const [latePenaltyAmount, setLatePenaltyAmount] = useState('100');
+  const [overtimeRatePerHour, setOvertimeRatePerHour] = useState('150');
 
-  // Attendance date filter
+  // Attendance filter
   const [selectedDate, setSelectedDate] = useState<string>('all');
 
-  // Generate Salary Slip Form
+  // Salary Slip Generator state
+  const currentMonthKey = todayISODate().slice(0, 7);
+  const defaultMonthLabel = new Date().toLocaleDateString('en-IN', {
+    month: 'long',
+    year: 'numeric',
+  });
   const [slipStaffId, setSlipStaffId] = useState(staff[0]?.id || '');
-  const [slipMonthLabel, setSlipMonthLabel] = useState('December 2026');
-  const [slipMonthKey, setSlipMonthKey] = useState('2026-12');
+  const [slipMonthLabel, setSlipMonthLabel] = useState(defaultMonthLabel);
+  const [slipMonthKey, setSlipMonthKey] = useState(currentMonthKey);
   const [workingDays, setWorkingDays] = useState('26');
-  const [daysWorked, setDaysWorked] = useState('25');
+  const [daysWorked, setDaysWorked] = useState('0');
+  const [lateDays, setLateDays] = useState('0');
+  const [latePenaltyTotal, setLatePenaltyTotal] = useState('0');
+  const [overtimeHoursTotal, setOvertimeHoursTotal] = useState('0');
+  const [overtimePayTotal, setOvertimePayTotal] = useState('0');
   const [deductions, setDeductions] = useState('0');
-  const [bonus, setBonus] = useState('500');
+  const [bonus, setBonus] = useState('0');
 
   const today = todayISODate();
 
@@ -63,31 +83,130 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
     return map;
   }, [staff]);
 
+  // Auto-calculate real attendance metrics (days worked, late penalty, overtime pay) when generating salary slip
+  useEffect(() => {
+    if (!showSlipModal) return;
+    const targetId = slipStaffId || staff[0]?.id;
+    if (!targetId) return;
+
+    const monthLogs = attendance.filter(
+      (a) => a.staffId === targetId && a.date.startsWith(slipMonthKey)
+    );
+    const worked = monthLogs.reduce((sum, rec) => {
+      if (rec.status === 'present') return sum + 1;
+      if (rec.status === 'half_day') return sum + 0.5;
+      return sum;
+    }, 0);
+    const lates = monthLogs.filter((r) => (r.lateMinutes || 0) > 0).length;
+    const penaltySum = monthLogs.reduce((sum, r) => sum + (r.latePenalty || 0), 0);
+    const otHours =
+      Math.round(monthLogs.reduce((sum, r) => sum + (r.overtimeHours || 0), 0) * 100) / 100;
+    const otPay = monthLogs.reduce((sum, r) => sum + (r.overtimePay || 0), 0);
+
+    setDaysWorked(String(worked));
+    setLateDays(String(lates));
+    setLatePenaltyTotal(String(penaltySum));
+    setOvertimeHoursTotal(String(otHours));
+    setOvertimePayTotal(String(otPay));
+  }, [showSlipModal, slipStaffId, slipMonthKey, attendance, staff]);
+
   const filteredAttendance = useMemo(() => {
     const sorted = [...attendance].sort((a, b) => b.date.localeCompare(a.date));
     if (selectedDate === 'today') return sorted.filter((a) => a.date === today);
-    if (selectedDate === 'all') return sorted;
-    return sorted.filter((a) => a.date === selectedDate);
+    return sorted;
   }, [attendance, selectedDate, today]);
 
-  const handleAddStaff = (e: React.FormEvent) => {
+  const openAddStaff = () => {
+    setEditingStaffId(null);
+    setStaffError('');
+    setName('');
+    setPhone('');
+    setRoleTitle('Billing & Sales Executive');
+    setMonthlySalary('15000');
+    setLoginId('');
+    setPassword('staff123');
+    setShiftCheckIn('09:30');
+    setShiftCheckOut('18:30');
+    setLateGraceMinutes('10');
+    setLatePenaltyAmount('100');
+    setOvertimeRatePerHour('150');
+    setShowStaffModal(true);
+  };
+
+  const openEditStaff = (m: StaffMember) => {
+    setEditingStaffId(m.id);
+    setStaffError('');
+    setName(m.name);
+    setPhone(m.phone);
+    setRoleTitle(m.roleTitle);
+    setMonthlySalary(String(m.monthlySalary));
+    setLoginId(m.loginId);
+    setPassword(m.password);
+    setShiftCheckIn(m.shiftCheckIn || '09:30');
+    setShiftCheckOut(m.shiftCheckOut || '18:30');
+    setLateGraceMinutes(String(m.lateGraceMinutes ?? 10));
+    setLatePenaltyAmount(String(m.latePenaltyAmount ?? 100));
+    setOvertimeRatePerHour(String(m.overtimeRatePerHour ?? 150));
+    setShowStaffModal(true);
+  };
+
+  const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
+    setStaffError('');
     if (!name.trim() || !phone.trim() || !loginId.trim()) return;
-    addStaffMember({
-      shopId: shop.id,
+
+    const payload = {
       name: name.trim(),
       phone: phone.trim(),
       roleTitle: roleTitle.trim() || 'Store Staff',
       monthlySalary: Math.max(0, Number(monthlySalary) || 0),
       loginId: loginId.trim().toLowerCase(),
       password: password.trim() || 'staff123',
-    });
-    setName('');
-    setPhone('');
-    setLoginId('');
-    setMonthlySalary('15000');
-    setShowAddModal(false);
+      shiftCheckIn,
+      shiftCheckOut,
+      lateGraceMinutes: Math.max(0, Number(lateGraceMinutes) || 0),
+      latePenaltyAmount: Math.max(0, Number(latePenaltyAmount) || 0),
+      overtimeRatePerHour: Math.max(0, Number(overtimeRatePerHour) || 0),
+    };
+
+    if (editingStaffId) {
+      updateStaffMember(editingStaffId, payload);
+      setShowStaffModal(false);
+    } else {
+      const res = addStaffMember({ shopId: shop.id, ...payload });
+      if (!res.ok) {
+        setStaffError(res.error || 'Could not add staff member.');
+        return;
+      }
+      setShowStaffModal(false);
+    }
   };
+
+  const previewNetPayable = useMemo(() => {
+    const member = staffById.get(slipStaffId || staff[0]?.id || '');
+    const basic = member?.monthlySalary || 0;
+    const wDays = Math.max(1, Number(workingDays) || 26);
+    const dWorked = Math.max(0, Number(daysWorked) || 0);
+    const proRata = Math.round((basic / wDays) * dWorked);
+    return Math.max(
+      0,
+      proRata +
+        (Number(overtimePayTotal) || 0) +
+        (Number(bonus) || 0) -
+        (Number(latePenaltyTotal) || 0) -
+        (Number(deductions) || 0)
+    );
+  }, [
+    staffById,
+    slipStaffId,
+    staff,
+    workingDays,
+    daysWorked,
+    overtimePayTotal,
+    bonus,
+    latePenaltyTotal,
+    deductions,
+  ]);
 
   const handleCreateSlip = (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,10 +215,14 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
     generateSalarySlip({
       shopId: shop.id,
       staffId: targetId,
-      monthLabel: slipMonthLabel.trim() || 'December 2026',
+      monthLabel: slipMonthLabel.trim() || defaultMonthLabel,
       monthKey: slipMonthKey,
       workingDays: Math.max(1, Number(workingDays) || 26),
       daysWorked: Math.max(0, Number(daysWorked) || 0),
+      lateDays: Math.max(0, Number(lateDays) || 0),
+      latePenaltyTotal: Math.max(0, Number(latePenaltyTotal) || 0),
+      overtimeHoursTotal: Math.max(0, Number(overtimeHoursTotal) || 0),
+      overtimePayTotal: Math.max(0, Number(overtimePayTotal) || 0),
       deductions: Math.max(0, Number(deductions) || 0),
       bonus: Math.max(0, Number(bonus) || 0),
     });
@@ -129,7 +252,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            Attendance Logs
+            Live Attendance ({attendance.length})
           </button>
           <button
             type="button"
@@ -160,7 +283,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
           ) : (
             <button
               type="button"
-              onClick={() => setShowAddModal(true)}
+              onClick={openAddStaff}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -170,7 +293,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
         </div>
       </div>
 
-      {/* TAB 1: Staff Directory */}
+      {/* TAB 1: Staff Directory with Shift Timing, Late Penalty & Overtime Rate */}
       {subTab === 'directory' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
@@ -178,63 +301,63 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
                   <th className="py-3 px-4 font-medium">Staff Name &amp; Role</th>
-                  <th className="py-3 px-4 font-medium">Phone</th>
-                  <th className="py-3 px-4 font-medium">Staff Login Credentials</th>
+                  <th className="py-3 px-4 font-medium">Login Credentials</th>
+                  <th className="py-3 px-4 font-medium">Shift Timing</th>
+                  <th className="py-3 px-4 font-medium">Late Penalty / Overtime</th>
                   <th className="py-3 px-4 font-medium text-right">Monthly Salary</th>
-                  <th className="py-3 px-4 font-medium">Today&apos;s Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Remove</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {staff.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
-                      No staff members added yet. Add your first counter helper or billing executive.
+                    <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                      No staff members added yet. Add staff with their shift Check-In/Check-Out
+                      timing, late penalty, and hourly overtime rate.
                     </td>
                   </tr>
                 ) : (
-                  staff.map((member) => {
-                    const todayRec = attendance.find(
-                      (a) => a.staffId === member.id && a.date === today
-                    );
-                    return (
-                      <tr key={member.id} className="hover:bg-slate-50/60">
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-slate-900">{member.name}</div>
-                          <div className="text-xs text-slate-500">{member.roleTitle}</div>
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                          +91 {member.phone}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
-                          <div>ID: {member.loginId}</div>
-                          <div className="text-[11px] text-slate-400">Pass: {member.password}</div>
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                          {formatINR(member.monthlySalary)}
-                        </td>
-                        <td className="py-3.5 px-4 text-xs whitespace-nowrap">
-                          {todayRec ? (
-                            <span
-                              className={`font-semibold ${
-                                todayRec.status === 'absent'
-                                  ? 'text-rose-700'
-                                  : todayRec.status === 'half_day'
-                                    ? 'text-amber-700'
-                                    : 'text-emerald-700'
-                              }`}
-                            >
-                              {todayRec.status === 'present'
-                                ? `Present (${formatTime12h(todayRec.checkIn)})`
-                                : todayRec.status === 'half_day'
-                                  ? 'Half Day'
-                                  : 'Absent'}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">Not checked in yet</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
+                  staff.map((member) => (
+                    <tr key={member.id} className="hover:bg-slate-50/60">
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-slate-900">{member.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {member.roleTitle} · +91 {member.phone}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                        <div>ID: {member.loginId}</div>
+                        <div className="text-[11px] text-slate-400">Pass: {member.password}</div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-xs text-slate-800 whitespace-nowrap tabular-nums">
+                        <div>
+                          {formatTime12h(member.shiftCheckIn)} – {formatTime12h(member.shiftCheckOut)}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-sans">
+                          Grace: {member.lateGraceMinutes} min
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs whitespace-nowrap tabular-nums">
+                        <div className="text-rose-700 font-medium">
+                          Late: -{formatINR(member.latePenaltyAmount)}/day
+                        </div>
+                        <div className="text-emerald-700 font-medium">
+                          Overtime: +{formatINR(member.overtimeRatePerHour)}/hr
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatINR(member.monthlySalary)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditStaff(member)}
+                            aria-label={`Edit ${member.name}`}
+                            className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteStaffMember(member.id)}
@@ -243,10 +366,10 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -254,155 +377,117 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
         </div>
       )}
 
-      {/* TAB 2: Attendance Logs */}
+      {/* TAB 2: Live Staff-Marked Attendance Logs (Strictly NO Automatic Attendance) */}
       {subTab === 'attendance' && (
-        <div className="space-y-5">
-          {/* Quick Today's Roll Call */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-                <h3 className="font-display font-bold text-sm text-slate-900">
-                  Today&apos;s Attendance Roll Call ({formatDateIN(today)})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Updates live when staff tap Check-In / Check-Out on their phones, or mark manually below
-                </p>
-              </div>
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Staff-Verified Attendance Logs (Live Photo &amp; GPS)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Attendance is recorded strictly when staff check in and check out with live selfie &amp;
+                GPS location — never marked automatically.
+              </p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {staff.map((member) => {
-                const rec = attendance.find((a) => a.staffId === member.id && a.date === today);
-                return (
-                  <div
-                    key={member.id}
-                    className="border border-slate-200 rounded-lg p-3.5 flex flex-col justify-between gap-3"
-                  >
-                    <div>
-                      <div className="font-semibold text-sm text-slate-900">{member.name}</div>
-                      <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                        {rec?.checkIn
-                          ? `In: ${formatTime12h(rec.checkIn)}${rec.checkOut ? ` · Out: ${formatTime12h(rec.checkOut)}` : ' · On Duty'}`
-                          : rec?.status === 'absent'
-                            ? 'Marked Absent'
-                            : 'Awaiting Check-In'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {(['present', 'half_day', 'absent'] as const).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => markAttendanceManual(shop.id, member.id, today, st)}
-                          className={`flex-1 py-1 text-[11px] font-medium rounded-md border transition-colors ${
-                            rec?.status === st
-                              ? st === 'present'
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : st === 'half_day'
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'bg-rose-600 text-white border-rose-600'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          {st === 'present' ? 'Present' : st === 'half_day' ? 'Half Day' : 'Absent'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setSelectedDate('today')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md ${
+                  selectedDate === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate('all')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md ${
+                  selectedDate === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                All Days
+              </button>
             </div>
           </div>
 
-          {/* Complete Attendance History Table */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Complete Attendance History
-              </h3>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate('today')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md ${
-                    selectedDate === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate('all')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md ${
-                    selectedDate === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  All Days
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                    <th className="py-3 px-4 font-medium">Date</th>
-                    <th className="py-3 px-4 font-medium">Staff Member</th>
-                    <th className="py-3 px-4 font-medium">Check-In</th>
-                    <th className="py-3 px-4 font-medium">Check-Out</th>
-                    <th className="py-3 px-4 font-medium text-right">Total Hours</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm tabular-nums">
-                  {filteredAttendance.map((rec) => {
-                    const member = staffById.get(rec.staffId);
-                    return (
-                      <tr key={rec.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4 text-xs font-medium text-slate-800 whitespace-nowrap">
-                          {formatDateIN(rec.date)}
-                        </td>
-                        <td className="py-3 px-4 font-medium text-slate-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+                  <th className="py-3 px-4 font-medium">Date &amp; Staff</th>
+                  <th className="py-3 px-3 font-medium">Check-In / Late</th>
+                  <th className="py-3 px-3 font-medium">Check-Out / Overtime</th>
+                  <th className="py-3 px-3 font-medium text-right">Hours</th>
+                  <th className="py-3 px-3 font-medium">Live Proof</th>
+                  <th className="py-3 px-4 font-medium text-right">GPS Location</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm tabular-nums">
+                {filteredAttendance.map((rec) => {
+                  const member = staffById.get(rec.staffId);
+                  return (
+                    <tr key={rec.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">
                           {member?.name || 'Staff Member'}
-                        </td>
-                        <td className="py-3 px-4 font-mono text-xs text-slate-700">
+                        </div>
+                        <div className="text-xs text-slate-500">{formatDateIN(rec.date)}</div>
+                      </td>
+                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                        <div className="font-mono font-medium text-slate-800">
                           {formatTime12h(rec.checkIn)}
-                        </td>
-                        <td className="py-3 px-4 font-mono text-xs text-slate-700">
-                          {rec.checkOut ? formatTime12h(rec.checkOut) : rec.checkIn ? 'Active' : '--:--'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono text-xs text-slate-800">
-                          {rec.totalHours > 0 ? `${rec.totalHours.toFixed(1)} hrs` : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-xs whitespace-nowrap">
-                          <span
-                            className={`font-semibold ${
-                              rec.status === 'present'
-                                ? 'text-emerald-700'
-                                : rec.status === 'half_day'
-                                  ? 'text-amber-700'
-                                  : 'text-rose-700'
-                            }`}
-                          >
-                            {rec.status === 'present'
-                              ? 'Present'
-                              : rec.status === 'half_day'
-                                ? 'Half Day'
-                                : 'Absent'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredAttendance.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-sm text-slate-500">
-                        No attendance logs found for this filter.
+                        </div>
+                        {rec.lateMinutes > 0 ? (
+                          <div className="text-[11px] text-rose-700 font-medium">
+                            {rec.lateMinutes}m late (-{formatINR(rec.latePenalty)})
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-emerald-700">On time</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-xs whitespace-nowrap">
+                        <div className="font-mono font-medium text-slate-800">
+                          {rec.checkOut ? formatTime12h(rec.checkOut) : 'On Duty'}
+                        </div>
+                        {rec.overtimeHours > 0 ? (
+                          <div className="text-[11px] text-emerald-700 font-medium">
+                            +{rec.overtimeHours}h OT (+{formatINR(rec.overtimePay)})
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-400">No overtime</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-xs text-slate-800 whitespace-nowrap">
+                        {rec.totalHours > 0 ? `${rec.totalHours.toFixed(1)}h` : '-'}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setProofRecord(rec)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          View Photo &amp; Map
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right text-xs text-slate-600 max-w-[200px] truncate">
+                        {rec.checkInLocation?.address || 'Captured'}
                       </td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  );
+                })}
+                {filteredAttendance.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                      No staff attendance marked yet. Records appear here automatically once staff
+                      mark Check-In from their dashboard with live photo and GPS.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -414,11 +499,11 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                  <th className="py-3 px-4 font-medium">Staff Member</th>
-                  <th className="py-3 px-4 font-medium">Month</th>
+                  <th className="py-3 px-4 font-medium">Staff &amp; Month</th>
                   <th className="py-3 px-3 font-medium text-right">Basic (₹)</th>
-                  <th className="py-3 px-3 font-medium text-right">Days Worked</th>
-                  <th className="py-3 px-3 font-medium text-right">Deductions</th>
+                  <th className="py-3 px-3 font-medium text-right">Days</th>
+                  <th className="py-3 px-3 font-medium text-right">Overtime (+)</th>
+                  <th className="py-3 px-3 font-medium text-right">Late Penalty (-)</th>
                   <th className="py-3 px-3 font-medium text-right">Net Payable</th>
                   <th className="py-3 px-3 font-medium">Status</th>
                   <th className="py-3 px-4 font-medium text-right">Actions</th>
@@ -429,21 +514,25 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   const member = staffById.get(slip.staffId);
                   return (
                     <tr key={slip.id} className="hover:bg-slate-50/60">
-                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                        {member?.name || 'Staff Member'}
-                        <div className="text-xs font-normal text-slate-500">{member?.roleTitle}</div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-medium text-slate-700 whitespace-nowrap">
-                        {slip.monthLabel}
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-slate-900">
+                          {member?.name || 'Staff Member'}
+                        </div>
+                        <div className="text-xs text-slate-500">{slip.monthLabel}</div>
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono text-xs text-slate-700">
                         {formatINR(slip.basicSalary)}
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono text-xs text-slate-700">
-                        {slip.daysWorked} / {slip.workingDays}
+                        {slip.daysWorked}/{slip.workingDays}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono text-xs text-emerald-700">
+                        +{formatINR(slip.overtimePayTotal)}
+                        <div className="text-[10px] text-slate-400">{slip.overtimeHoursTotal}h</div>
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono text-xs text-rose-700">
-                        {slip.deductions > 0 ? `-${formatINR(slip.deductions)}` : '₹0'}
+                        -{formatINR(slip.latePenaltyTotal)}
+                        <div className="text-[10px] text-slate-400">{slip.lateDays} late</div>
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono font-bold text-slate-900">
                         {formatINR(slip.netPayable)}
@@ -490,8 +579,9 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                 })}
                 {salarySlips.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                      No salary slips generated yet.
+                    <td colSpan={8} className="py-12 text-center text-sm text-slate-500">
+                      No salary slips generated yet. Generate one using real staff attendance,
+                      overtime hours, and late penalties.
                     </td>
                   </tr>
                 )}
@@ -501,40 +591,43 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
         </div>
       )}
 
-      {/* Add Staff Modal */}
-      {showAddModal && (
+      {/* Add / Edit Staff Modal with Shift Timing, Late Penalty & Hourly Overtime */}
+      {showStaffModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Add staff member"
+          aria-label={editingStaffId ? 'Edit staff member' : 'Add staff member'}
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-              <h3 className="font-display font-bold text-base text-slate-900">Add Staff Member</h3>
+              <h3 className="font-display font-bold text-base text-slate-900">
+                {editingStaffId ? 'Edit Staff Member & Shift Rules' : 'Add Staff Member & Shift Rules'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                onClick={() => setShowStaffModal(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
+                Close
               </button>
             </div>
-            <form onSubmit={handleAddStaff} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Prakash Yadav"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleSaveStaff} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Mobile Number</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Prakash Yadav"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Mobile Number *</label>
                   <input
                     type="tel"
                     value={phone}
@@ -544,9 +637,22 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                     required
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Role / Designation</label>
+                  <input
+                    type="text"
+                    value={roleTitle}
+                    onChange={(e) => setRoleTitle(e.target.value)}
+                    placeholder="Billing Counter / Helper"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Monthly Salary (₹)
+                    Monthly Salary (₹) *
                   </label>
                   <input
                     type="number"
@@ -558,30 +664,94 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Role / Designation</label>
-                <input
-                  type="text"
-                  value={roleTitle}
-                  onChange={(e) => setRoleTitle(e.target.value)}
-                  placeholder="Billing Counter / Store Helper"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+
+              {/* Shift Check-In & Check-Out Timing */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5">
+                <div className="text-xs font-semibold text-slate-900">
+                  Shift Timing, Late Penalty &amp; Hourly Overtime
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Shift Check-In Time *
+                    </label>
+                    <input
+                      type="time"
+                      value={shiftCheckIn}
+                      onChange={(e) => setShiftCheckIn(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Shift Check-Out Time *
+                    </label>
+                    <input
+                      type="time"
+                      value={shiftCheckOut}
+                      onChange={(e) => setShiftCheckOut(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Grace Period (min)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={lateGraceMinutes}
+                      onChange={(e) => setLateGraceMinutes(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Late Penalty (₹/late)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={latePenaltyAmount}
+                      onChange={(e) => setLatePenaltyAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Overtime Rate (₹/hr)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={overtimeRatePerHour}
+                      onChange={(e) => setOvertimeRatePerHour(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Staff Login ID</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Staff Login ID *</label>
                   <input
                     type="text"
                     value={loginId}
                     onChange={(e) => setLoginId(e.target.value)}
-                    placeholder="prakash@sharma"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    placeholder="prakash@shop"
+                    disabled={Boolean(editingStaffId)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg disabled:bg-slate-100"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Password *</label>
                   <input
                     type="text"
                     value={password}
@@ -591,10 +761,17 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
               </div>
+
+              {staffError && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                  {staffError}
+                </p>
+              )}
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => setShowStaffModal(false)}
                   className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200 rounded-lg"
                 >
                   Cancel
@@ -603,7 +780,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   type="submit"
                   className="px-4 py-2 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
                 >
-                  Save Staff
+                  {editingStaffId ? 'Update Staff' : 'Save Staff'}
                 </button>
               </div>
             </form>
@@ -611,7 +788,110 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
         </div>
       )}
 
-      {/* Generate Salary Slip Modal */}
+      {/* Attendance Proof Inspection Modal (Live Photo + Live GPS Map Link) */}
+      {proofRecord && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live attendance verification proof"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  {staffById.get(proofRecord.staffId)?.name || 'Staff'} · {formatDateIN(proofRecord.date)}
+                </h3>
+                <p className="text-xs text-slate-500">Live Photo &amp; GPS Location Proof</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofRecord(null)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-3.5 h-3.5" />
+                Close
+              </button>
+            </div>
+
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Check-In Proof */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-900">Check-In Proof</span>
+                  <span className="font-mono text-slate-700">{formatTime12h(proofRecord.checkIn)}</span>
+                </div>
+                {proofRecord.checkInPhoto ? (
+                  <img
+                    src={proofRecord.checkInPhoto}
+                    alt="Live check-in selfie"
+                    className="w-full aspect-[4/3] object-cover"
+                  />
+                ) : (
+                  <div className="aspect-[4/3] flex items-center justify-center text-xs text-slate-400">
+                    No photo
+                  </div>
+                )}
+                {proofRecord.checkInLocation && (
+                  <div className="p-3 text-xs space-y-1">
+                    <div className="flex items-start gap-1.5 text-slate-800">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-700 mt-0.5 shrink-0" />
+                      <span>{proofRecord.checkInLocation.address}</span>
+                    </div>
+                    <a
+                      href={`https://www.google.com/maps?q=${proofRecord.checkInLocation.lat},${proofRecord.checkInLocation.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-indigo-700 font-semibold hover:underline"
+                    >
+                      Open Exact GPS Pin →
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* Check-Out Proof */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-900">Check-Out Proof</span>
+                  <span className="font-mono text-slate-700">
+                    {proofRecord.checkOut ? formatTime12h(proofRecord.checkOut) : 'Pending'}
+                  </span>
+                </div>
+                {proofRecord.checkOutPhoto ? (
+                  <img
+                    src={proofRecord.checkOutPhoto}
+                    alt="Live check-out selfie"
+                    className="w-full aspect-[4/3] object-cover"
+                  />
+                ) : (
+                  <div className="aspect-[4/3] flex items-center justify-center text-xs text-slate-400 bg-slate-50">
+                    Staff has not checked out yet
+                  </div>
+                )}
+                {proofRecord.checkOutLocation && (
+                  <div className="p-3 text-xs space-y-1">
+                    <div className="flex items-start gap-1.5 text-slate-800">
+                      <MapPin className="w-3.5 h-3.5 text-indigo-700 mt-0.5 shrink-0" />
+                      <span>{proofRecord.checkOutLocation.address}</span>
+                    </div>
+                    <a
+                      href={`https://www.google.com/maps?q=${proofRecord.checkOutLocation.lat},${proofRecord.checkOutLocation.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-indigo-700 font-semibold hover:underline"
+                    >
+                      Open Exact GPS Pin →
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Generate Salary Slip Modal (Auto-filled from Real Attendance, Late Penalty & Overtime) */}
       {showSlipModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -619,7 +899,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
           aria-modal="true"
           aria-label="Generate salary slip"
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
               <h3 className="font-display font-bold text-base text-slate-900">
                 Generate Monthly Salary Slip
@@ -627,9 +907,10 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
               <button
                 type="button"
                 onClick={() => setShowSlipModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
+                Close
               </button>
             </div>
             <form onSubmit={handleCreateSlip} className="p-6 space-y-4">
@@ -642,7 +923,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                 >
                   {staff.map((st) => (
                     <option key={st.id} value={st.id}>
-                      {st.name} (Basic {formatINR(st.monthlySalary)})
+                      {st.name} (Basic {formatINR(st.monthlySalary)} · OT {formatINR(st.overtimeRatePerHour)}/hr)
                     </option>
                   ))}
                 </select>
@@ -654,13 +935,12 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                     type="text"
                     value={slipMonthLabel}
                     onChange={(e) => setSlipMonthLabel(e.target.value)}
-                    placeholder="December 2026"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Month Key</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Attendance Month</label>
                   <input
                     type="month"
                     value={slipMonthKey}
@@ -669,6 +949,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Working Days</label>
@@ -682,7 +963,9 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Days Worked</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Days Worked (Auto from Attendance)
+                  </label>
                   <input
                     type="number"
                     step="0.5"
@@ -694,6 +977,57 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <div>
+                  <label className="block text-xs font-medium text-rose-700 mb-1">
+                    Late Days / Penalty (₹)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={lateDays}
+                      onChange={(e) => setLateDays(e.target.value)}
+                      className="w-16 px-2 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      title="Late days"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={latePenaltyTotal}
+                      onChange={(e) => setLatePenaltyTotal(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      title="Total late penalty ₹"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-emerald-700 mb-1">
+                    Overtime Hrs / Pay (₹)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={overtimeHoursTotal}
+                      onChange={(e) => setOvertimeHoursTotal(e.target.value)}
+                      className="w-16 px-2 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      title="Overtime hours"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={overtimePayTotal}
+                      onChange={(e) => setOvertimePayTotal(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      title="Total overtime pay ₹"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -709,7 +1043,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Deductions / Advance (₹)
+                    Other Deductions / Advance (₹)
                   </label>
                   <input
                     type="number"
@@ -720,6 +1054,14 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   />
                 </div>
               </div>
+
+              <div className="flex items-center justify-between px-4 py-3 bg-indigo-50 border border-indigo-100 rounded-lg tabular-nums">
+                <span className="text-xs font-semibold text-indigo-900">Calculated Net Payable</span>
+                <span className="font-display font-bold text-lg text-indigo-800">
+                  {formatINR(previewNetPayable)}
+                </span>
+              </div>
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
@@ -732,7 +1074,7 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
                   type="submit"
                   className="px-4 py-2 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
                 >
-                  Approve &amp; Generate
+                  Approve &amp; Generate Slip
                 </button>
               </div>
             </form>

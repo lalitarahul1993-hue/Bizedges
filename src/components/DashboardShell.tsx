@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Menu, RotateCcw, ShieldCheck, Store, UserCheck, X } from 'lucide-react';
-import type { UserRole } from '../types';
+import { ArrowLeft, LogOut, Menu, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BrandLogo } from './BrandLogo';
 
@@ -20,6 +19,7 @@ interface DashboardShellProps {
   navItems: NavItem[];
   activeTab: string;
   onSelectTab: (id: string) => void;
+  onBack?: () => void;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -31,21 +31,26 @@ export function DashboardShell({
   navItems,
   activeTab,
   onSelectTab,
+  onBack,
   headerAction,
   children,
 }: DashboardShellProps) {
   const navigate = useNavigate();
-  const { session, quickLoginDemo, logout, resetDemoData } = useApp();
+  const { session, logout } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const activeNav = navItems.find((n) => n.id === activeTab);
 
-  const handleSwitchRole = (targetRole: UserRole) => {
-    quickLoginDemo(targetRole);
-    setDrawerOpen(false);
-    if (targetRole === 'super_admin') navigate('/super-admin');
-    else if (targetRole === 'admin') navigate('/admin');
-    else navigate('/staff');
+  const handleBackClick = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
   };
 
   const handleSignOut = () => {
@@ -53,17 +58,16 @@ export function DashboardShell({
     navigate('/');
   };
 
-  // Bottom bar takes up to 5 items cleanly on mobile
   const mobileBottomItems = navItems.slice(0, 5);
 
   const SidebarInner = (
     <div className="flex flex-col h-full bg-white">
       {/* Brand Header */}
-      <div className="px-5 h-16 flex items-center justify-between border-b border-slate-200 shrink-0">
+      <div className="px-4 h-16 flex items-center justify-between border-b border-slate-200 shrink-0">
         <button
           type="button"
           onClick={() => navigate('/')}
-          aria-label="BizEdge Home"
+          aria-label="Royal BizEdge Home"
           className="inline-flex items-center"
         >
           <BrandLogo size="sm" />
@@ -122,69 +126,20 @@ export function DashboardShell({
         })}
       </nav>
 
-      {/* Demo Switcher & Account Footer */}
-      <div className="p-3 border-t border-slate-200 space-y-2.5 shrink-0">
-        <div className="px-2">
-          <div className="text-[11px] font-medium text-slate-500 mb-1.5">Switch Demo Role</div>
-          <div className="grid grid-cols-3 gap-1">
-            <button
-              type="button"
-              onClick={() => handleSwitchRole('super_admin')}
-              className={`flex flex-col items-center py-1.5 px-1 rounded-md text-[10px] font-medium border transition-colors ${
-                session?.role === 'super_admin'
-                  ? 'bg-indigo-700 text-white border-indigo-700'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 mb-0.5" />
-              Super
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchRole('admin')}
-              className={`flex flex-col items-center py-1.5 px-1 rounded-md text-[10px] font-medium border transition-colors ${
-                session?.role === 'admin'
-                  ? 'bg-indigo-700 text-white border-indigo-700'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5 mb-0.5" />
-              Owner
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchRole('staff')}
-              className={`flex flex-col items-center py-1.5 px-1 rounded-md text-[10px] font-medium border transition-colors ${
-                session?.role === 'staff'
-                  ? 'bg-emerald-700 text-white border-emerald-700'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5 mb-0.5" />
-              Staff
-            </button>
-          </div>
+      {/* Account Footer */}
+      <div className="p-3 border-t border-slate-200 space-y-2 shrink-0">
+        <div className="px-2 py-1">
+          <div className="text-xs font-semibold text-slate-900 truncate">{session?.name}</div>
+          <div className="text-[11px] text-slate-500 truncate font-mono">{session?.emailOrId}</div>
         </div>
-
-        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={resetDemoData}
-            title="Reset demo data"
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Data
-          </button>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-rose-700 bg-rose-50/70 hover:bg-rose-100 rounded-lg transition-colors whitespace-nowrap"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Sign Out
+        </button>
       </div>
     </div>
   );
@@ -212,9 +167,9 @@ export function DashboardShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
-        {/* Contextual Top Bar */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Contextual Top Bar with Always-Visible Back Button */}
+        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -223,11 +178,21 @@ export function DashboardShell({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
+
+            <button
+              type="button"
+              onClick={handleBackClick}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+
+            <div className="min-w-0 pl-1">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
-                <span className="truncate">{workspaceName}</span>
-                <span aria-hidden="true">/</span>
-                <span className="text-slate-900 font-medium truncate">{activeNav?.label}</span>
+                <span className="hidden sm:inline truncate">{workspaceName}</span>
+                <span className="hidden sm:inline" aria-hidden="true">/</span>
+                <span className="text-slate-900 font-semibold truncate">{activeNav?.label}</span>
               </div>
             </div>
           </div>

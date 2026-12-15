@@ -4,13 +4,12 @@ import type {
   AuthSession,
   BillItem,
   BusinessCategory,
-  GstRate,
+  GeoLocationStamp,
   Invoice,
   PaymentMethod,
   PlanId,
   PrintJob,
   Product,
-  ProductUnit,
   SalarySlip,
   Shop,
   ShopStatus,
@@ -18,18 +17,17 @@ import type {
   TaxMode,
   ToastMessage,
 } from '../types';
+import { PLAN_FEES } from '../data/demoData';
 import {
-  PLAN_FEES,
-  createInitialAttendance,
-  createInitialInvoices,
-  createInitialProducts,
-  createInitialSalarySlips,
-  createInitialShops,
-  createInitialStaff,
-} from '../data/demoData';
-import { calcHoursBetween, currentTimeHHMM, offsetISODate, todayISODate } from '../utils/formatters';
+  calcHoursBetween,
+  calcLateMinutes,
+  calcOvertimeHours,
+  currentTimeHHMM,
+  offsetISODate,
+  todayISODate,
+} from '../utils/formatters';
 
-const STORAGE_KEY = 'bizedge_saas_state_v2';
+const STORAGE_KEY = 'royal_bizedge_saas_state_v3';
 
 interface PersistedState {
   shops: Shop[];
@@ -41,20 +39,14 @@ interface PersistedState {
   session: AuthSession | null;
 }
 
-function buildDefaultState(): PersistedState {
-  const shops = createInitialShops();
-  const products = createInitialProducts();
-  const staff = createInitialStaff();
-  const attendance = createInitialAttendance();
-  const salarySlips = createInitialSalarySlips();
-  const invoices = createInitialInvoices(products);
+function buildEmptyState(): PersistedState {
   return {
-    shops,
-    products,
-    invoices,
-    staff,
-    attendance,
-    salarySlips,
+    shops: [],
+    products: [],
+    invoices: [],
+    staff: [],
+    attendance: [],
+    salarySlips: [],
     session: null,
   };
 }
@@ -62,17 +54,16 @@ function buildDefaultState(): PersistedState {
 function loadState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return buildDefaultState();
+    if (!raw) return buildEmptyState();
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    if (!Array.isArray(parsed.shops) || parsed.shops.length === 0) {
-      return buildDefaultState();
-    }
     return {
-      shops: parsed.shops.map((s) => ({
-        ...s,
-        monthlyFee: PLAN_FEES[s.plan] ?? s.monthlyFee,
-      })),
-      products: Array.isArray(parsed.products) ? parsed.products : createInitialProducts(),
+      shops: Array.isArray(parsed.shops)
+        ? parsed.shops.map((s) => ({
+            ...s,
+            monthlyFee: PLAN_FEES[s.plan] ?? s.monthlyFee,
+          }))
+        : [],
+      products: Array.isArray(parsed.products) ? parsed.products : [],
       invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
@@ -80,7 +71,7 @@ function loadState(): PersistedState {
       session: parsed.session ?? null,
     };
   } catch {
-    return buildDefaultState();
+    return buildEmptyState();
   }
 }
 
@@ -108,6 +99,11 @@ interface AddShopInput {
   address: string;
 }
 
+interface AttendanceCapturePayload {
+  photoDataUrl: string;
+  location: GeoLocationStamp;
+}
+
 interface AppContextValue {
   shops: Shop[];
   products: Product[];
@@ -121,20 +117,26 @@ interface AppContextValue {
   printJob: PrintJob;
   toasts: ToastMessage[];
 
-  // Auth
-  loginWithCredentials: (identifier: string, password: string) => { ok: boolean; error?: string; role?: AuthSession['role'] };
-  quickLoginDemo: (role: AuthSession['role'], shopId?: string) => void;
+  // Auth & Real Client Onboarding
+  loginWithCredentials: (
+    identifier: string,
+    password: string
+  ) => { ok: boolean; error?: string; role?: AuthSession['role'] };
+  registerShopAndLogin: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
+  openShopAsOwner: (shopId: string) => void;
   logout: () => void;
-  resetDemoData: () => void;
 
   // Super Admin actions
-  addShop: (input: AddShopInput) => Shop;
+  addShop: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
   updateShopPlan: (shopId: string, plan: PlanId) => void;
   extendShopExpiry: (shopId: string, extraDays: number) => void;
   toggleShopStatus: (shopId: string) => void;
 
   // Shop Profile
-  updateShopProfile: (shopId: string, updates: Partial<Pick<Shop, 'name' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>>) => void;
+  updateShopProfile: (
+    shopId: string,
+    updates: Partial<Pick<Shop, 'name' | 'gstin' | 'address' | 'phone' | 'logoDataUrl' | 'invoiceFooter'>>
+  ) => void;
 
   // Inventory
   addProduct: (product: Omit<Product, 'id'>) => Product;
@@ -144,17 +146,18 @@ interface AppContextValue {
   // Billing & Auto Stock Deduction
   createInvoice: (input: CreateBillInput) => { ok: boolean; invoice?: Invoice; error?: string };
 
-  // Staff Management
-  addStaffMember: (member: Omit<StaffMember, 'id' | 'joinedDate' | 'status'>) => StaffMember;
+  // Staff Management (with shift check-in/out, late penalty, hourly overtime)
+  addStaffMember: (
+    member: Omit<StaffMember, 'id' | 'joinedDate' | 'status'>
+  ) => { ok: boolean; staff?: StaffMember; error?: string };
   updateStaffMember: (staffId: string, updates: Partial<StaffMember>) => void;
   deleteStaffMember: (staffId: string) => void;
 
-  // Attendance
-  staffCheckIn: (shopId: string, staffId: string) => void;
-  staffCheckOut: (shopId: string, staffId: string) => void;
-  markAttendanceManual: (shopId: string, staffId: string, date: string, status: AttendanceRecord['status']) => void;
+  // Staff Live Photo + Location Attendance (Strictly manual by staff)
+  staffCheckIn: (shopId: string, staffId: string, capture: AttendanceCapturePayload) => void;
+  staffCheckOut: (shopId: string, staffId: string, capture: AttendanceCapturePayload) => void;
 
-  // Salary Slips
+  // Salary Slips (includes late penalty & overtime pay)
   generateSalarySlip: (input: {
     shopId: string;
     staffId: string;
@@ -162,6 +165,10 @@ interface AppContextValue {
     monthKey: string;
     workingDays: number;
     daysWorked: number;
+    lateDays: number;
+    latePenaltyTotal: number;
+    overtimeHoursTotal: number;
+    overtimePayTotal: number;
     deductions: number;
     bonus: number;
   }) => SalarySlip;
@@ -186,7 +193,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors if large logo uploaded
+      // Ignore storage quota errors if very large photo uploaded
     }
   }, [state]);
 
@@ -195,7 +202,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 3600);
   };
 
   const dismissToast = (id: string) => {
@@ -206,15 +213,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const cleanId = identifier.trim().toLowerCase();
     const cleanPass = password.trim();
 
-    if (cleanId === 'superadmin@bizedge.in' && cleanPass === 'super123') {
+    if (
+      (cleanId === 'superadmin@royalbizedge.in' || cleanId === 'superadmin@bizedge.in') &&
+      cleanPass === 'super123'
+    ) {
       const session: AuthSession = {
         role: 'super_admin',
         userId: 'super-admin-1',
-        name: 'Vikramaditya Rao',
-        emailOrId: 'superadmin@bizedge.in',
+        name: 'Platform Super Admin',
+        emailOrId: 'superadmin@royalbizedge.in',
       };
       setState((prev) => ({ ...prev, session }));
-      pushToast('Signed in to Super Admin Platform Console', 'info');
+      pushToast('Signed in to Royal BizEdge Super Admin Console', 'info');
       return { ok: true, role: 'super_admin' as const };
     }
 
@@ -225,7 +235,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (matchedShop.status === 'suspended') {
         return {
           ok: false,
-          error: 'This shop account is suspended. Please contact BizEdge Super Admin to renew access.',
+          error: 'This shop account is suspended. Contact Royal BizEdge Super Admin to reactivate.',
         };
       }
       const session: AuthSession = {
@@ -265,79 +275,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return {
       ok: false,
-      error: 'Invalid login ID or password. Use the 1-click Demo Role Switcher or check your credentials.',
+      error: 'Invalid login ID or password. Please check your credentials or sign up as a new client.',
     };
   };
 
-  const quickLoginDemo = (role: AuthSession['role'], shopId?: string) => {
-    if (role === 'super_admin') {
-      setState((prev) => ({
-        ...prev,
-        session: {
-          role: 'super_admin',
-          userId: 'super-admin-1',
-          name: 'Vikramaditya Rao',
-          emailOrId: 'superadmin@bizedge.in',
-        },
-      }));
-      pushToast('Logged in as Super Admin (Platform Owner)', 'info');
-      return;
+  const addShop = (input: AddShopInput): { ok: boolean; shop?: Shop; error?: string } => {
+    const cleanEmail = input.ownerEmail.trim().toLowerCase();
+    if (!input.name.trim() || !input.ownerName.trim() || !cleanEmail || !input.phone.trim()) {
+      return { ok: false, error: 'Please fill in shop name, owner name, email, and mobile number.' };
+    }
+    if (state.shops.some((s) => s.ownerEmail.toLowerCase() === cleanEmail)) {
+      return {
+        ok: false,
+        error: 'An account with this email already exists. Please sign in instead.',
+      };
     }
 
-    if (role === 'admin') {
-      const targetShop =
-        state.shops.find((s) => s.id === shopId) ||
-        state.shops.find((s) => s.status === 'active') ||
-        state.shops[0];
-      if (!targetShop) return;
-      setState((prev) => ({
-        ...prev,
-        session: {
-          role: 'admin',
-          userId: targetShop.id,
-          shopId: targetShop.id,
-          name: targetShop.ownerName,
-          emailOrId: targetShop.ownerEmail,
-        },
-      }));
-      pushToast(`Entered ${targetShop.name} (Shop Owner)`, 'success');
-      return;
-    }
-
-    const targetStaff =
-      state.staff.find((st) => st.id === 'staff-ramesh') || state.staff[0];
-    if (!targetStaff) return;
-    setState((prev) => ({
-      ...prev,
-      session: {
-        role: 'staff',
-        userId: targetStaff.id,
-        shopId: targetStaff.shopId,
-        name: targetStaff.name,
-        emailOrId: targetStaff.loginId,
-      },
-    }));
-    pushToast(`Entered Staff Workspace as ${targetStaff.name}`, 'success');
-  };
-
-  const logout = () => {
-    setState((prev) => ({ ...prev, session: null }));
-    pushToast('Signed out cleanly', 'info');
-  };
-
-  const resetDemoData = () => {
-    const fresh = buildDefaultState();
-    setState(fresh);
-    localStorage.removeItem(STORAGE_KEY);
-    pushToast('Demo data reset to initial Indian retail dataset', 'info');
-  };
-
-  const addShop = (input: AddShopInput): Shop => {
     const newShop: Shop = {
-      id: `shop-${Date.now()}`,
+      id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: input.name.trim(),
       ownerName: input.ownerName.trim(),
-      ownerEmail: input.ownerEmail.trim().toLowerCase(),
+      ownerEmail: cleanEmail,
       ownerPassword: input.ownerPassword.trim() || 'admin123',
       phone: input.phone.trim(),
       category: input.category,
@@ -347,12 +305,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createdAt: todayISODate(),
       expiryDate: offsetISODate(30),
       gstin: (input.gstin || '').trim().toUpperCase(),
-      address: input.address.trim(),
+      address: input.address.trim() || 'Main Market Road, India',
       invoiceFooter: `Thank you for shopping at ${input.name.trim()}. Visit again!`,
     };
     setState((prev) => ({ ...prev, shops: [newShop, ...prev.shops] }));
     pushToast(`Onboarded ${newShop.name} on ${newShop.plan.toUpperCase()} plan`, 'success');
-    return newShop;
+    return { ok: true, shop: newShop };
+  };
+
+  const registerShopAndLogin = (
+    input: AddShopInput
+  ): { ok: boolean; shop?: Shop; error?: string } => {
+    const cleanEmail = input.ownerEmail.trim().toLowerCase();
+    if (!input.name.trim() || !input.ownerName.trim() || !cleanEmail || !input.phone.trim()) {
+      return { ok: false, error: 'Please fill in all required shop and owner fields.' };
+    }
+    if ((input.ownerPassword || '').trim().length < 4) {
+      return { ok: false, error: 'Please set a password with at least 4 characters.' };
+    }
+    if (state.shops.some((s) => s.ownerEmail.toLowerCase() === cleanEmail)) {
+      return {
+        ok: false,
+        error: 'This business email is already registered. Please sign in with your password.',
+      };
+    }
+
+    const newShop: Shop = {
+      id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name: input.name.trim(),
+      ownerName: input.ownerName.trim(),
+      ownerEmail: cleanEmail,
+      ownerPassword: input.ownerPassword.trim(),
+      phone: input.phone.trim(),
+      category: input.category,
+      plan: input.plan,
+      monthlyFee: PLAN_FEES[input.plan],
+      status: 'active',
+      createdAt: todayISODate(),
+      expiryDate: offsetISODate(30),
+      gstin: (input.gstin || '').trim().toUpperCase(),
+      address: input.address.trim() || 'Main Market Road, India',
+      invoiceFooter: `Thank you for shopping at ${input.name.trim()}. Visit again!`,
+    };
+
+    const session: AuthSession = {
+      role: 'admin',
+      userId: newShop.id,
+      shopId: newShop.id,
+      name: newShop.ownerName,
+      emailOrId: newShop.ownerEmail,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      shops: [newShop, ...prev.shops],
+      session,
+    }));
+    pushToast(`Welcome to Royal BizEdge, ${newShop.name}! Full services unlocked.`, 'success');
+    return { ok: true, shop: newShop };
+  };
+
+  const openShopAsOwner = (shopId: string) => {
+    const targetShop = state.shops.find((s) => s.id === shopId);
+    if (!targetShop) return;
+    setState((prev) => ({
+      ...prev,
+      session: {
+        role: 'admin',
+        userId: targetShop.id,
+        shopId: targetShop.id,
+        name: targetShop.ownerName,
+        emailOrId: targetShop.ownerEmail,
+      },
+    }));
+    pushToast(`Opened ${targetShop.name} dashboard`, 'info');
+  };
+
+  const logout = () => {
+    setState((prev) => ({ ...prev, session: null }));
+    pushToast('Signed out cleanly', 'info');
   };
 
   const updateShopPlan = (shopId: string, plan: PlanId) => {
@@ -496,15 +527,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const igstTotal = Math.round(billItems.reduce((s, it) => s + it.igst, 0) * 100) / 100;
     const taxTotal = Math.round((cgstTotal + sgstTotal + igstTotal) * 100) / 100;
     const grandTotal = Math.round((subtotal + taxTotal) * 100) / 100;
-    const totalCost = Math.round(
-      billItems.reduce((s, it) => s + it.purchasePrice * it.quantity, 0) * 100
-    ) / 100;
+    const totalCost =
+      Math.round(billItems.reduce((s, it) => s + it.purchasePrice * it.quantity, 0) * 100) / 100;
     const netProfit = Math.round((subtotal - totalCost) * 100) / 100;
 
     const shopInvoiceCount = state.invoices.filter((inv) => inv.shopId === input.shopId).length;
     const seq = 1001 + shopInvoiceCount;
     const today = todayISODate();
-    const invoiceNumber = `BE-${today.slice(0, 4)}-${seq}`;
+    const invoiceNumber = `RBE-${today.slice(0, 4)}-${seq}`;
 
     const newInvoice: Invoice = {
       id: `inv-${Date.now()}`,
@@ -551,16 +581,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addStaffMember = (
     memberInput: Omit<StaffMember, 'id' | 'joinedDate' | 'status'>
-  ): StaffMember => {
+  ): { ok: boolean; staff?: StaffMember; error?: string } => {
+    const cleanLogin = memberInput.loginId.trim().toLowerCase();
+    if (state.staff.some((st) => st.loginId.toLowerCase() === cleanLogin)) {
+      return { ok: false, error: 'This Staff Login ID is already in use. Choose a unique ID.' };
+    }
+
     const newStaff: StaffMember = {
       ...memberInput,
+      loginId: cleanLogin,
       id: `staff-${Date.now()}`,
       joinedDate: todayISODate(),
       status: 'active',
     };
     setState((prev) => ({ ...prev, staff: [newStaff, ...prev.staff] }));
     pushToast(`Added staff member ${newStaff.name}`, 'success');
-    return newStaff;
+    return { ok: true, staff: newStaff };
   };
 
   const updateStaffMember = (staffId: string, updates: Partial<StaffMember>) => {
@@ -572,7 +608,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? { ...prev.session, name: updates.name }
           : prev.session,
     }));
-    pushToast('Staff profile updated', 'success');
+    pushToast('Staff details updated', 'success');
   };
 
   const deleteStaffMember = (staffId: string) => {
@@ -583,20 +619,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pushToast('Staff member removed', 'info');
   };
 
-  const staffCheckIn = (shopId: string, staffId: string) => {
+  const staffCheckIn = (shopId: string, staffId: string, capture: AttendanceCapturePayload) => {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
+    const member = state.staff.find((s) => s.id === staffId);
+
+    const lateMinutes = calcLateMinutes(
+      nowTime,
+      member?.shiftCheckIn || '09:00',
+      member?.lateGraceMinutes ?? 0
+    );
+    const latePenalty = lateMinutes > 0 ? member?.latePenaltyAmount || 0 : 0;
+
     setState((prev) => {
       const exists = prev.attendance.find(
         (a) => a.shopId === shopId && a.staffId === staffId && a.date === today
       );
       if (exists) {
-        return {
-          ...prev,
-          attendance: prev.attendance.map((a) =>
-            a.id === exists.id ? { ...a, checkIn: a.checkIn || nowTime, status: 'present' } : a
-          ),
-        };
+        return prev;
       }
       const newRec: AttendanceRecord = {
         id: `att-${staffId}-${today}`,
@@ -604,17 +644,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         staffId,
         date: today,
         checkIn: nowTime,
+        checkInPhoto: capture.photoDataUrl,
+        checkInLocation: capture.location,
         totalHours: 0,
+        lateMinutes,
+        latePenalty,
+        overtimeHours: 0,
+        overtimePay: 0,
         status: 'present',
       };
       return { ...prev, attendance: [newRec, ...prev.attendance] };
     });
-    pushToast(`Checked in at ${nowTime}`, 'success');
+
+    if (lateMinutes > 0) {
+      pushToast(
+        `Checked in at ${nowTime} (${lateMinutes} min late · Penalty ₹${latePenalty})`,
+        'warning'
+      );
+    } else {
+      pushToast(`Checked in on time at ${nowTime} with live photo & GPS`, 'success');
+    }
   };
 
-  const staffCheckOut = (shopId: string, staffId: string) => {
+  const staffCheckOut = (shopId: string, staffId: string, capture: AttendanceCapturePayload) => {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
+    const member = state.staff.find((s) => s.id === staffId);
+
+    const overtimeHours = calcOvertimeHours(nowTime, member?.shiftCheckOut || '18:00');
+    const overtimePay = Math.round(overtimeHours * (member?.overtimeRatePerHour || 0));
+
     setState((prev) => ({
       ...prev,
       attendance: prev.attendance.map((a) => {
@@ -623,55 +682,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return {
             ...a,
             checkOut: nowTime,
+            checkOutPhoto: capture.photoDataUrl,
+            checkOutLocation: capture.location,
             totalHours: computedHours,
-            status: computedHours < 4.5 ? 'half_day' : 'present',
+            overtimeHours,
+            overtimePay,
+            status: computedHours < 4 ? 'half_day' : 'present',
           };
         }
         return a;
       }),
     }));
-    pushToast(`Checked out at ${nowTime}`, 'info');
-  };
 
-  const markAttendanceManual = (
-    shopId: string,
-    staffId: string,
-    date: string,
-    status: AttendanceRecord['status']
-  ) => {
-    setState((prev) => {
-      const existing = prev.attendance.find(
-        (a) => a.shopId === shopId && a.staffId === staffId && a.date === date
+    if (overtimeHours > 0) {
+      pushToast(
+        `Checked out at ${nowTime} (+${overtimeHours}h overtime · +₹${overtimePay})`,
+        'success'
       );
-      if (existing) {
-        return {
-          ...prev,
-          attendance: prev.attendance.map((a) =>
-            a.id === existing.id
-              ? {
-                  ...a,
-                  status,
-                  checkIn: status === 'absent' ? undefined : a.checkIn || '09:30',
-                  checkOut: status === 'absent' ? undefined : a.checkOut || (status === 'half_day' ? '14:00' : '19:00'),
-                  totalHours: status === 'absent' ? 0 : status === 'half_day' ? 4.5 : 9.5,
-                }
-              : a
-          ),
-        };
-      }
-      const rec: AttendanceRecord = {
-        id: `att-${staffId}-${date}`,
-        shopId,
-        staffId,
-        date,
-        status,
-        checkIn: status === 'absent' ? undefined : '09:30',
-        checkOut: status === 'absent' ? undefined : status === 'half_day' ? '14:00' : '19:00',
-        totalHours: status === 'absent' ? 0 : status === 'half_day' ? 4.5 : 9.5,
-      };
-      return { ...prev, attendance: [rec, ...prev.attendance] };
-    });
-    pushToast('Attendance status updated', 'success');
+    } else {
+      pushToast(`Checked out at ${nowTime} with live photo & GPS`, 'info');
+    }
   };
 
   const generateSalarySlip = (input: {
@@ -681,6 +711,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     monthKey: string;
     workingDays: number;
     daysWorked: number;
+    lateDays: number;
+    latePenaltyTotal: number;
+    overtimeHoursTotal: number;
+    overtimePayTotal: number;
     deductions: number;
     bonus: number;
   }): SalarySlip => {
@@ -688,7 +722,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const basicSalary = member ? member.monthlySalary : 0;
     const proRata =
       input.workingDays > 0 ? Math.round((basicSalary / input.workingDays) * input.daysWorked) : basicSalary;
-    const netPayable = Math.max(0, proRata + input.bonus - input.deductions);
+    const netPayable = Math.max(
+      0,
+      proRata + input.overtimePayTotal + input.bonus - input.latePenaltyTotal - input.deductions
+    );
 
     const newSlip: SalarySlip = {
       id: `slip-${input.staffId}-${input.monthKey}-${Date.now()}`,
@@ -699,6 +736,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       basicSalary,
       workingDays: input.workingDays,
       daysWorked: input.daysWorked,
+      lateDays: input.lateDays,
+      latePenaltyTotal: input.latePenaltyTotal,
+      overtimeHoursTotal: input.overtimeHoursTotal,
+      overtimePayTotal: input.overtimePayTotal,
       deductions: input.deductions,
       bonus: input.bonus,
       netPayable,
@@ -724,16 +765,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const triggerPrintInvoice = (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => {
     setPrintJob({ type: 'invoice', invoice, shop, format });
-    window.setTimeout(() => {
-      window.print();
-    }, 100);
   };
 
   const triggerPrintSalarySlip = (slip: SalarySlip, shop: Shop, staffMember: StaffMember) => {
     setPrintJob({ type: 'salary_slip', slip, shop, staff: staffMember });
-    window.setTimeout(() => {
-      window.print();
-    }, 100);
   };
 
   const clearPrintJob = () => setPrintJob(null);
@@ -762,9 +797,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         printJob,
         toasts,
         loginWithCredentials,
-        quickLoginDemo,
+        registerShopAndLogin,
+        openShopAsOwner,
         logout,
-        resetDemoData,
         addShop,
         updateShopPlan,
         extendShopExpiry,
@@ -779,7 +814,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteStaffMember,
         staffCheckIn,
         staffCheckOut,
-        markAttendanceManual,
         generateSalarySlip,
         updateSalarySlipStatus,
         triggerPrintInvoice,

@@ -1,6 +1,6 @@
 {
   "name": "BizEdge",
-  "description": "Smart GST & non-GST billing, real-time inventory, and staff attendance SaaS for Indian kirana stores, garment shops, stationery, and retail businesses.",
-  "requestFramePermissions": [],
+  "description": "Royal BizEdge — Smart GST & non-GST billing, real-time inventory, and live photo/location staff attendance SaaS for Indian retail businesses.",
+  "requestFramePermissions": ["camera", "geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

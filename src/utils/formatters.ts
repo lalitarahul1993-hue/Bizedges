@@ -37,6 +37,39 @@ export function currentTimeHHMM(): string {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 }
 
+export function parseTimeToMinutes(hhmm?: string): number | null {
+  if (!hhmm) return null;
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+export function calcLateMinutes(
+  actualCheckIn?: string,
+  scheduledCheckIn?: string,
+  graceMinutes = 0
+): number {
+  const actual = parseTimeToMinutes(actualCheckIn);
+  const scheduled = parseTimeToMinutes(scheduledCheckIn);
+  if (actual === null || scheduled === null) return 0;
+  const diff = actual - (scheduled + Math.max(0, graceMinutes));
+  return diff > 0 ? diff : 0;
+}
+
+export function calcOvertimeHours(
+  actualCheckOut?: string,
+  scheduledCheckOut?: string
+): number {
+  const actual = parseTimeToMinutes(actualCheckOut);
+  const scheduled = parseTimeToMinutes(scheduledCheckOut);
+  if (actual === null || scheduled === null) return 0;
+  const diffMin = actual - scheduled;
+  if (diffMin <= 0) return 0;
+  return Math.round((diffMin / 60) * 100) / 100;
+}
+
 export function formatDateIN(isoDate: string): string {
   if (!isoDate) return '-';
   const parts = isoDate.split('-');
@@ -62,11 +95,10 @@ export function formatTime12h(hhmm?: string): string {
 }
 
 export function calcHoursBetween(checkIn?: string, checkOut?: string): number {
-  if (!checkIn || !checkOut) return 0;
-  const [h1, m1] = checkIn.split(':').map(Number);
-  const [h2, m2] = checkOut.split(':').map(Number);
-  if ([h1, m1, h2, m2].some((v) => Number.isNaN(v))) return 0;
-  const diffMin = h2 * 60 + m2 - (h1 * 60 + m1);
+  const m1 = parseTimeToMinutes(checkIn);
+  const m2 = parseTimeToMinutes(checkOut);
+  if (m1 === null || m2 === null) return 0;
+  const diffMin = m2 - m1;
   if (diffMin <= 0) return 0;
   return Math.round((diffMin / 60) * 10) / 10;
 }

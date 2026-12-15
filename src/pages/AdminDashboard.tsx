@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Building2,
   ClipboardList,
@@ -22,32 +23,66 @@ import { AdminCompanyProfile } from './admin/AdminCompanyProfile';
 type AdminTab = 'overview' | 'pos' | 'inventory' | 'sales' | 'staff' | 'profile';
 
 export function AdminDashboard() {
-  const { activeShop, shops, products, invoices, staff, attendance, salarySlips } = useApp();
+  const navigate = useNavigate();
+  const { activeShop, products, invoices, staff, attendance, salarySlips } = useApp();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [tabHistory, setTabHistory] = useState<AdminTab[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
 
-  const shop = activeShop || shops[0];
+  const shop = activeShop;
+
+  const handleSelectTab = (next: string) => {
+    const nextTab = next as AdminTab;
+    if (nextTab === activeTab) return;
+    setTabHistory((prev) => [...prev, activeTab]);
+    setActiveTab(nextTab);
+  };
+
+  const handleBack = () => {
+    if (tabHistory.length > 0) {
+      const prevTab = tabHistory[tabHistory.length - 1];
+      setTabHistory((prev) => prev.slice(0, -1));
+      setActiveTab(prevTab);
+    } else {
+      navigate('/');
+    }
+  };
 
   const shopProducts = useMemo(
-    () => products.filter((p) => p.shopId === shop.id),
-    [products, shop.id]
+    () => (shop ? products.filter((p) => p.shopId === shop.id) : []),
+    [products, shop]
   );
   const shopInvoices = useMemo(
-    () => invoices.filter((inv) => inv.shopId === shop.id),
-    [invoices, shop.id]
+    () => (shop ? invoices.filter((inv) => inv.shopId === shop.id) : []),
+    [invoices, shop]
   );
   const shopStaff = useMemo(
-    () => staff.filter((st) => st.shopId === shop.id),
-    [staff, shop.id]
+    () => (shop ? staff.filter((st) => st.shopId === shop.id) : []),
+    [staff, shop]
   );
   const shopAttendance = useMemo(
-    () => attendance.filter((a) => a.shopId === shop.id),
-    [attendance, shop.id]
+    () => (shop ? attendance.filter((a) => a.shopId === shop.id) : []),
+    [attendance, shop]
   );
   const shopSalarySlips = useMemo(
-    () => salarySlips.filter((sl) => sl.shopId === shop.id),
-    [salarySlips, shop.id]
+    () => (shop ? salarySlips.filter((sl) => sl.shopId === shop.id) : []),
+    [salarySlips, shop]
   );
+
+  if (!shop) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center">
+        <p className="text-sm text-slate-600 mb-4">No active shop session found.</p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="px-4 py-2 text-sm font-semibold text-white bg-indigo-700 rounded-lg"
+        >
+          Back to Home
+        </button>
+      </div>
+    );
+  }
 
   const lowStockCount = shopProducts.filter((p) => p.stock <= p.lowStockThreshold).length;
 
@@ -74,12 +109,13 @@ export function AdminDashboard() {
         workspaceSubtext={`${shop.category} · ${shop.plan.toUpperCase()} Plan`}
         navItems={navItems}
         activeTab={activeTab}
-        onSelectTab={(id) => setActiveTab(id as AdminTab)}
+        onSelectTab={handleSelectTab}
+        onBack={handleBack}
         headerAction={
           activeTab !== 'pos' ? (
             <button
               type="button"
-              onClick={() => setActiveTab('pos')}
+              onClick={() => handleSelectTab('pos')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -94,7 +130,7 @@ export function AdminDashboard() {
             invoices={shopInvoices}
             staff={shopStaff}
             attendance={shopAttendance}
-            onNavigateTab={(t) => setActiveTab(t as AdminTab)}
+            onNavigateTab={handleSelectTab}
             onViewInvoice={setPreviewInvoice}
           />
         )}

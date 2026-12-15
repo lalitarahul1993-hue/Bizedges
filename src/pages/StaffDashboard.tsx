@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  Camera,
   Clock,
   FileSpreadsheet,
   LogIn,
   LogOut,
+  MapPin,
   Minus,
   PackagePlus,
   Plus,
@@ -20,6 +23,7 @@ import type { Invoice, PaymentMethod, Product, ProductUnit } from '../types';
 import { useApp } from '../context/AppContext';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { InvoiceModal } from '../components/InvoiceModal';
+import { LiveAttendanceCaptureModal } from '../components/LiveAttendanceCaptureModal';
 import {
   formatDateIN,
   formatINR,
@@ -32,9 +36,9 @@ type StaffTab = 'attendance' | 'sales_stock' | 'salary' | 'profile';
 const UNITS: ProductUnit[] = ['pcs', 'kg', 'litre', 'pack', 'box', 'metre'];
 
 export function StaffDashboard() {
+  const navigate = useNavigate();
   const {
     shops,
-    staff,
     products,
     attendance,
     salarySlips,
@@ -48,12 +52,14 @@ export function StaffDashboard() {
     triggerPrintSalarySlip,
   } = useApp();
 
-  const currentStaff = activeStaff || staff[0];
+  const currentStaff = activeStaff;
   const currentShop =
-    activeShop || shops.find((s) => s.id === currentStaff?.shopId) || shops[0];
+    activeShop || (currentStaff ? shops.find((s) => s.id === currentStaff.shopId) || null : null);
 
   const [activeTab, setActiveTab] = useState<StaffTab>('attendance');
+  const [tabHistory, setTabHistory] = useState<StaffTab[]>([]);
   const [now, setNow] = useState(() => new Date());
+  const [captureMode, setCaptureMode] = useState<'check_in' | 'check_out' | null>(null);
 
   // Sales & Add Item sub-mode
   const [salesSubTab, setSalesSubTab] = useState<'record_sale' | 'add_item'>('record_sale');
@@ -93,15 +99,34 @@ export function StaffDashboard() {
     }
   }, [currentStaff?.id]);
 
+  const handleSelectTab = (next: string) => {
+    const nextTab = next as StaffTab;
+    if (nextTab === activeTab) return;
+    setTabHistory((prev) => [...prev, activeTab]);
+    setActiveTab(nextTab);
+  };
+
+  const handleBack = () => {
+    if (tabHistory.length > 0) {
+      const prevTab = tabHistory[tabHistory.length - 1];
+      setTabHistory((prev) => prev.slice(0, -1));
+      setActiveTab(prevTab);
+    } else {
+      navigate('/');
+    }
+  };
+
   const today = todayISODate();
 
   // Strictly personal attendance only
   const myAttendance = useMemo(
     () =>
-      attendance
-        .filter((a) => a.staffId === currentStaff?.id)
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [attendance, currentStaff?.id]
+      currentStaff
+        ? attendance
+            .filter((a) => a.staffId === currentStaff.id)
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [attendance, currentStaff]
   );
 
   const todayRecord = useMemo(
@@ -111,14 +136,14 @@ export function StaffDashboard() {
 
   // Strictly personal salary slips only
   const mySalarySlips = useMemo(
-    () => salarySlips.filter((sl) => sl.staffId === currentStaff?.id),
-    [salarySlips, currentStaff?.id]
+    () => (currentStaff ? salarySlips.filter((sl) => sl.staffId === currentStaff.id) : []),
+    [salarySlips, currentStaff]
   );
 
   // Shop items (selling price & stock qty ONLY — never expose purchasePrice or total valuation)
   const shopProducts = useMemo(
-    () => products.filter((p) => p.shopId === currentShop.id),
-    [products, currentShop.id]
+    () => (currentShop ? products.filter((p) => p.shopId === currentShop.id) : []),
+    [products, currentShop]
   );
 
   const filteredProducts = useMemo(() => {
@@ -131,6 +156,21 @@ export function StaffDashboard() {
         p.sku.toLowerCase().includes(q)
     );
   }, [shopProducts, searchItem]);
+
+  if (!currentStaff || !currentShop) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] p-6 text-center">
+        <p className="text-sm text-slate-600 mb-4">Please sign in with your Staff Login ID.</p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="px-4 py-2 text-sm font-semibold text-white bg-indigo-700 rounded-lg"
+        >
+          Back to Home
+        </button>
+      </div>
+    );
+  }
 
   const addToCart = (prod: Product) => {
     setSaleError('');
@@ -170,7 +210,7 @@ export function StaffDashboard() {
     );
   };
 
-  const cartSummary = useMemo(() => {
+  const cartSummary = (() => {
     const lines = cart
       .map((l) => {
         const prod = shopProducts.find((p) => p.id === l.productId);
@@ -184,10 +224,9 @@ export function StaffDashboard() {
     const taxTotal = lines.reduce((s, l) => s + l.tax, 0);
     const grandTotal = Math.round((subtotal + taxTotal) * 100) / 100;
     return { lines, subtotal, taxTotal, grandTotal };
-  }, [cart, shopProducts, applyGst]);
+  })();
 
   const handleRecordSale = () => {
-    if (!currentStaff) return;
     setSaleError('');
     const res = createInvoice({
       shopId: currentShop.id,
@@ -221,7 +260,6 @@ export function StaffDashboard() {
       name: itemName.trim(),
       category: itemCategory.trim() || 'General',
       sku: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
-      // Default internal purchase cost estimate editable later by Shop Owner
       purchasePrice: Math.round(sellPrice * 0.8),
       sellingPrice: sellPrice,
       stock: qty,
@@ -247,7 +285,7 @@ export function StaffDashboard() {
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentStaff || !profName.trim()) return;
+    if (!profName.trim()) return;
     updateStaffMember(currentStaff.id, {
       name: profName.trim(),
       phone: profPhone.trim(),
@@ -284,16 +322,17 @@ export function StaffDashboard() {
       <DashboardShell
         roleLabel="Staff Workspace"
         workspaceName={currentShop.name}
-        workspaceSubtext={`${currentStaff?.name} · ${currentStaff?.roleTitle}`}
+        workspaceSubtext={`${currentStaff.name} · ${currentStaff.roleTitle}`}
         navItems={navItems}
         activeTab={activeTab}
-        onSelectTab={(id) => setActiveTab(id as StaffTab)}
+        onSelectTab={handleSelectTab}
+        onBack={handleBack}
       >
-        {/* 1. ATTENDANCE (CHECK-IN / CHECK-OUT) */}
+        {/* 1. ATTENDANCE (LIVE PHOTO & GPS LOCATION — STRICTLY MANUAL) */}
         {activeTab === 'attendance' && (
           <div className="space-y-6 max-w-3xl">
             <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
                   <div className="text-xs font-medium text-slate-500">{liveDateStr}</div>
                   <div className="font-mono font-bold text-3xl sm:text-4xl text-slate-900 tabular-nums mt-1">
@@ -315,17 +354,40 @@ export function StaffDashboard() {
                       ? `Shift Completed (${todayRecord?.totalHours.toFixed(1)} hrs)`
                       : isCheckedIn
                         ? `On Duty since ${formatTime12h(todayRecord?.checkIn)}`
-                        : 'Not Checked In Yet'}
+                        : 'Not Marked Yet'}
                   </div>
                 </div>
               </div>
 
-              {/* Large One-Tap Check-In & Check-Out Buttons */}
+              {/* Assigned Shift Rules Strip */}
+              <div className="py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 tabular-nums">
+                <span>
+                  Shift:{' '}
+                  <strong className="text-slate-900 font-mono">
+                    {formatTime12h(currentStaff.shiftCheckIn)} – {formatTime12h(currentStaff.shiftCheckOut)}
+                  </strong>
+                </span>
+                <span>
+                  Late Penalty:{' '}
+                  <strong className="text-rose-700">
+                    -{formatINR(currentStaff.latePenaltyAmount)}
+                  </strong>{' '}
+                  (after {currentStaff.lateGraceMinutes}m grace)
+                </span>
+                <span>
+                  Overtime:{' '}
+                  <strong className="text-emerald-700">
+                    +{formatINR(currentStaff.overtimeRatePerHour)}/hr
+                  </strong>
+                </span>
+              </div>
+
+              {/* Large One-Tap Live Photo + GPS Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6">
                 <button
                   type="button"
                   disabled={isCheckedIn}
-                  onClick={() => currentStaff && staffCheckIn(currentShop.id, currentStaff.id)}
+                  onClick={() => setCaptureMode('check_in')}
                   className={`py-5 px-6 rounded-xl flex items-center justify-center gap-3 text-base font-display font-bold transition-colors ${
                     isCheckedIn
                       ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
@@ -333,13 +395,15 @@ export function StaffDashboard() {
                   }`}
                 >
                   <LogIn className="w-5 h-5" />
-                  {isCheckedIn ? `Checked In (${formatTime12h(todayRecord?.checkIn)})` : 'Tap to Check In'}
+                  {isCheckedIn
+                    ? `Checked In (${formatTime12h(todayRecord?.checkIn)})`
+                    : 'Check In (Live Photo & GPS)'}
                 </button>
 
                 <button
                   type="button"
                   disabled={!isCheckedIn || isCheckedOut}
-                  onClick={() => currentStaff && staffCheckOut(currentShop.id, currentStaff.id)}
+                  onClick={() => setCaptureMode('check_out')}
                   className={`py-5 px-6 rounded-xl flex items-center justify-center gap-3 text-base font-display font-bold transition-colors ${
                     !isCheckedIn || isCheckedOut
                       ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
@@ -349,22 +413,32 @@ export function StaffDashboard() {
                   <LogOut className="w-5 h-5" />
                   {isCheckedOut
                     ? `Checked Out (${formatTime12h(todayRecord?.checkOut)})`
-                    : 'Tap to Check Out'}
+                    : 'Check Out (Live Photo & GPS)'}
                 </button>
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+                <Camera className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                <span>
+                  Attendance is never marked automatically. Both Check-In and Check-Out require a
+                  live camera selfie and live GPS location.
+                </span>
               </div>
             </div>
 
-            {/* Personal Monthly Attendance History */}
+            {/* Personal Attendance History */}
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h2 className="font-display font-bold text-base text-slate-900">
                     My Attendance History
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Your personal shift logs</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Your personal verified check-in &amp; check-out logs
+                  </p>
                 </div>
                 <div className="text-xs font-medium text-slate-700 tabular-nums">
-                  {myAttendance.filter((a) => a.status === 'present').length} days present
+                  {myAttendance.length} {myAttendance.length === 1 ? 'day' : 'days'} marked
                 </div>
               </div>
 
@@ -373,10 +447,10 @@ export function StaffDashboard() {
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
                       <th className="py-3 px-4 font-medium">Date</th>
-                      <th className="py-3 px-4 font-medium">Check-In</th>
-                      <th className="py-3 px-4 font-medium">Check-Out</th>
-                      <th className="py-3 px-4 font-medium text-right">Hours</th>
-                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-3 font-medium">Check-In</th>
+                      <th className="py-3 px-3 font-medium">Check-Out</th>
+                      <th className="py-3 px-3 font-medium">Photo &amp; GPS</th>
+                      <th className="py-3 px-4 font-medium text-right">Late / OT</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm tabular-nums">
@@ -385,34 +459,53 @@ export function StaffDashboard() {
                         <td className="py-3 px-4 text-xs font-medium text-slate-800 whitespace-nowrap">
                           {formatDateIN(rec.date)}
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs text-slate-700">
+                        <td className="py-3 px-3 font-mono text-xs text-slate-700 whitespace-nowrap">
                           {formatTime12h(rec.checkIn)}
                         </td>
-                        <td className="py-3 px-4 font-mono text-xs text-slate-700">
-                          {rec.checkOut ? formatTime12h(rec.checkOut) : rec.checkIn ? 'On Duty' : '--:--'}
+                        <td className="py-3 px-3 font-mono text-xs text-slate-700 whitespace-nowrap">
+                          {rec.checkOut ? formatTime12h(rec.checkOut) : 'On Duty'}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono text-xs text-slate-700">
-                          {rec.totalHours > 0 ? `${rec.totalHours.toFixed(1)}h` : '-'}
+                        <td className="py-3 px-3 text-xs">
+                          <div className="flex items-center gap-2">
+                            {rec.checkInPhoto && (
+                              <img
+                                src={rec.checkInPhoto}
+                                alt="Check-in selfie"
+                                className="w-8 h-8 rounded-md object-cover border border-slate-200 shrink-0"
+                              />
+                            )}
+                            {rec.checkInLocation && (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 max-w-[160px] truncate">
+                                <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                                {rec.checkInLocation.address}
+                              </span>
+                            )}
+                          </div>
                         </td>
-                        <td className="py-3 px-4 text-xs font-semibold">
-                          <span
-                            className={
-                              rec.status === 'present'
-                                ? 'text-emerald-700'
-                                : rec.status === 'half_day'
-                                  ? 'text-amber-700'
-                                  : 'text-rose-700'
-                            }
-                          >
-                            {rec.status === 'present'
-                              ? 'Present'
-                              : rec.status === 'half_day'
-                                ? 'Half Day'
-                                : 'Absent'}
-                          </span>
+                        <td className="py-3 px-4 text-right text-xs whitespace-nowrap">
+                          {rec.latePenalty > 0 && (
+                            <div className="text-rose-700 font-medium">
+                              Late -{formatINR(rec.latePenalty)}
+                            </div>
+                          )}
+                          {rec.overtimePay > 0 && (
+                            <div className="text-emerald-700 font-medium">
+                              OT +{formatINR(rec.overtimePay)} ({rec.overtimeHours}h)
+                            </div>
+                          )}
+                          {rec.latePenalty === 0 && rec.overtimePay === 0 && (
+                            <span className="text-slate-400">Regular</span>
+                          )}
                         </td>
                       </tr>
                     ))}
+                    {myAttendance.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
+                          No attendance marked yet. Tap Check In above to log today&apos;s shift.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -420,7 +513,7 @@ export function StaffDashboard() {
           </div>
         )}
 
-        {/* 2. RECORD DAILY SALES & ADD ITEMS (NO STOCK VALUATION OR PROFIT MARGINS) */}
+        {/* 2. RECORD DAILY SALES & ADD ITEMS (STRICTLY NO STOCK VALUATION OR PROFIT MARGINS) */}
         {activeTab === 'sales_stock' && (
           <div className="space-y-5">
             <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
@@ -452,7 +545,6 @@ export function StaffDashboard() {
 
             {salesSubTab === 'record_sale' ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Item Picker (Only selling price & availability) */}
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
                   <div className="relative mb-4">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -504,10 +596,15 @@ export function StaffDashboard() {
                         </button>
                       );
                     })}
+                    {filteredProducts.length === 0 && (
+                      <div className="col-span-full py-10 text-center text-xs text-slate-500">
+                        No items available yet. Add stock items in the &ldquo;Add New Stock Item&rdquo;
+                        tab first.
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Quick Sale Cart */}
                 <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                   <h3 className="font-display font-bold text-base text-slate-900 pb-3 border-b border-slate-200">
                     Record Counter Sale
@@ -644,7 +741,6 @@ export function StaffDashboard() {
                 </div>
               </div>
             ) : (
-              /* Add New Stock Item Form (Strictly Name, Category, Qty, Unit, Selling Price) */
               <div className="max-w-xl bg-white border border-slate-200 rounded-xl p-6">
                 <h3 className="font-display font-bold text-base text-slate-900">
                   Add New Stock Item to Catalog
@@ -744,7 +840,7 @@ export function StaffDashboard() {
                   My Monthly Salary Slips
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  View and print your approved monthly salary statements in ₹
+                  Includes your attendance days, overtime pay, and late penalties in ₹
                 </p>
               </div>
 
@@ -772,16 +868,20 @@ export function StaffDashboard() {
                             {slip.status}
                           </span>
                         </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
                           <span>Basic: {formatINR(slip.basicSalary)}</span>
                           <span>·</span>
                           <span>
-                            Days Worked: {slip.daysWorked}/{slip.workingDays}
+                            Days: {slip.daysWorked}/{slip.workingDays}
                           </span>
                           <span>·</span>
-                          <span>Bonus: +{formatINR(slip.bonus)}</span>
+                          <span className="text-emerald-700">
+                            OT: +{formatINR(slip.overtimePayTotal)} ({slip.overtimeHoursTotal}h)
+                          </span>
                           <span>·</span>
-                          <span>Deductions: -{formatINR(slip.deductions)}</span>
+                          <span className="text-rose-700">
+                            Late Penalty: -{formatINR(slip.latePenaltyTotal)}
+                          </span>
                         </div>
                       </div>
 
@@ -792,16 +892,14 @@ export function StaffDashboard() {
                             {formatINR(slip.netPayable)}
                           </div>
                         </div>
-                        {currentStaff && (
-                          <button
-                            type="button"
-                            onClick={() => triggerPrintSalarySlip(slip, currentShop, currentStaff)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg whitespace-nowrap"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            Download / Print
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => triggerPrintSalarySlip(slip, currentShop, currentStaff)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg whitespace-nowrap"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print Slip
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -842,7 +940,7 @@ export function StaffDashboard() {
                     />
                   </label>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Login ID: <span className="font-mono">{currentStaff?.loginId}</span>
+                    Login ID: <span className="font-mono">{currentStaff.loginId}</span>
                   </p>
                 </div>
               </div>
@@ -891,6 +989,22 @@ export function StaffDashboard() {
           </div>
         )}
       </DashboardShell>
+
+      {captureMode && (
+        <LiveAttendanceCaptureModal
+          mode={captureMode}
+          staffName={currentStaff.name}
+          onConfirm={(capture) => {
+            if (captureMode === 'check_in') {
+              staffCheckIn(currentShop.id, currentStaff.id, capture);
+            } else {
+              staffCheckOut(currentShop.id, currentStaff.id, capture);
+            }
+            setCaptureMode(null);
+          }}
+          onClose={() => setCaptureMode(null)}
+        />
+      )}
 
       {previewInvoice && (
         <InvoiceModal

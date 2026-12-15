@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
@@ -15,7 +14,6 @@ import {
 } from 'lucide-react';
 import { SUBSCRIPTION_PLANS } from '../data/demoData';
 import type { PlanId } from '../types';
-import { useApp } from '../context/AppContext';
 import { formatINR } from '../utils/formatters';
 import { LoginModal } from '../components/LoginModal';
 import { BrandLogo } from '../components/BrandLogo';
@@ -48,23 +46,13 @@ const RETAIL_SEGMENTS = [
 ];
 
 export function LandingPage() {
-  const navigate = useNavigate();
-  const { quickLoginDemo } = useApp();
-
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [modalState, setModalState] = useState<{ open: boolean; tab: 'login' | 'trial'; plan: PlanId }>({
     open: false,
-    tab: 'login',
+    tab: 'trial',
     plan: 'growth',
   });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-
-  const enterDemoRole = (role: 'super_admin' | 'admin' | 'staff') => {
-    quickLoginDemo(role);
-    if (role === 'super_admin') navigate('/super-admin');
-    else if (role === 'admin') navigate('/admin');
-    else navigate('/staff');
-  };
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
@@ -74,7 +62,7 @@ export function LandingPage() {
           {/* Zone 1: Brand logo */}
           <a
             href="#top"
-            aria-label="BizEdge Home"
+            aria-label="Royal BizEdge Home"
             className="inline-flex items-center whitespace-nowrap shrink-0"
           >
             <BrandLogo size="md" />
@@ -115,7 +103,7 @@ export function LandingPage() {
               onClick={() => setModalState({ open: true, tab: 'login', plan: 'growth' })}
               className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              Login / Start Free Trial
+              Login / Sign Up
             </button>
             <button
               type="button"
@@ -153,7 +141,7 @@ export function LandingPage() {
               }}
               className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-indigo-700 rounded-lg"
             >
-              Login / Start Free Trial
+              Login / Sign Up
             </button>
           </div>
         )}
@@ -164,7 +152,7 @@ export function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl mx-auto text-center">
             <p className="text-sm font-medium text-indigo-700 mb-4">
-              Built for Indian Kirana, Garment, Stationery &amp; Retail Counters
+              Royal BizEdge · Built for Indian Kirana, Garment, Stationery &amp; Retail Counters
             </p>
             <h1
               className="font-display font-extrabold text-slate-900 tracking-tight leading-[1.12] [text-wrap:balance]"
@@ -174,8 +162,8 @@ export function LandingPage() {
             </h1>
             <p className="mt-6 text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
               Create GST or non-GST customer bills in seconds, deduct stock automatically on every
-              sale, share receipts on WhatsApp, and track staff attendance and salary slips from one
-              simple workspace.
+              sale, verify staff attendance with live photo and GPS location, and automate late
+              penalties and overtime salary slips.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
@@ -184,20 +172,20 @@ export function LandingPage() {
                 onClick={() => setModalState({ open: true, tab: 'trial', plan: 'growth' })}
                 className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors whitespace-nowrap"
               >
-                Start Free Trial
+                Onboard Your Shop Free
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => enterDemoRole('admin')}
+                onClick={() => setModalState({ open: true, tab: 'login', plan: 'growth' })}
                 className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
               >
-                Try Live Demo
+                Existing Client Login
               </button>
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-500">
-              <span>Works on Phone, Tablet &amp; Desktop</span>
+              <span>Live Photo &amp; GPS Attendance</span>
               <span aria-hidden="true">·</span>
               <span>Thermal &amp; A4 Print Ready</span>
               <span aria-hidden="true">·</span>
@@ -216,8 +204,8 @@ export function LandingPage() {
               <div className="text-xs text-slate-600 mt-1">Automatic stock deduction on every bill</div>
             </div>
             <div>
-              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">3 Roles</div>
-              <div className="text-xs text-slate-600 mt-1">Super Admin, Shop Owner &amp; Private Staff view</div>
+              <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">Live GPS</div>
+              <div className="text-xs text-slate-600 mt-1">Photo &amp; location verified staff check-in</div>
             </div>
             <div>
               <div className="font-display font-bold text-2xl text-slate-900 tabular-nums">₹1,499/mo</div>
@@ -289,11 +277,11 @@ export function LandingPage() {
                 <Users className="w-5 h-5 text-indigo-700" />
               </div>
               <h3 className="font-display font-bold text-lg text-slate-900">
-                Staff Attendance &amp; Salary Slips
+                Live Photo, GPS &amp; Shift Payroll
               </h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Staff tap Check-In and Check-Out from their phone. Owners review exact daily hours
-                and generate printable monthly salary slips in ₹ based on days worked.
+                Staff mark Check-In and Check-Out with a live camera selfie and GPS location.
+                Late penalties and hourly overtime rates calculate salary slips automatically.
               </p>
             </div>
 
@@ -343,33 +331,33 @@ export function LandingPage() {
             <div className="pt-5 border-t border-slate-200">
               <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 01</div>
               <h3 className="font-display font-bold text-lg text-slate-900">
-                Set Up Your Dukaan &amp; Items
+                Sign Up &amp; Set Up Your Dukaan
               </h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Add your shop logo, optional GSTIN, invoice footer, and product stock with purchase
-                price, selling price, and low-stock limits.
+                Complete the quick onboarding form, upload your shop logo, add GSTIN and items with
+                purchase price, selling price, and low-stock limits.
               </p>
             </div>
 
             <div className="pt-5 border-t border-slate-200">
               <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 02</div>
               <h3 className="font-display font-bold text-lg text-slate-900">
-                Bill Customers &amp; Share on WhatsApp
+                Bill Customers &amp; Print Instantly
               </h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Search items, toggle GST on or off, print a thermal or A4 invoice, or send the
-                summary directly to your buyer&apos;s WhatsApp number.
+                Search items, toggle GST on or off, print real thermal or A4 invoices, or send the
+                bill directly to your buyer&apos;s WhatsApp number.
               </p>
             </div>
 
             <div className="pt-5 border-t border-slate-200">
               <div className="font-mono text-sm font-semibold text-indigo-700 mb-2">Step 03</div>
               <h3 className="font-display font-bold text-lg text-slate-900">
-                Monitor Profit, Stock &amp; Staff
+                Verify Attendance, Overtime &amp; Profit
               </h3>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Review net daily profits, restock low items on time, verify staff check-ins, and
-                approve monthly salary slips with one click.
+                Check staff live photo &amp; GPS check-ins, auto-calculate late penalties and hourly
+                overtime pay, and generate printable monthly salary slips.
               </p>
             </div>
           </div>
@@ -384,8 +372,8 @@ export function LandingPage() {
               Built for Every Kind of Indian Retail Store
             </h2>
             <p className="text-slate-600 mt-3 text-base">
-              Whether you sell 15-rupee notebooks or 15,000-rupee silk sarees, BizEdge adapts to
-              your units, tax rates, and counter team.
+              Whether you sell 15-rupee notebooks or 15,000-rupee silk sarees, Royal BizEdge adapts
+              to your units, tax rates, and counter team.
             </p>
           </div>
 
@@ -437,8 +425,8 @@ export function LandingPage() {
               Simple, Transparent Indian Rupee Pricing
             </h2>
             <p className="text-slate-600 mt-3 text-base">
-              Start free for 30 days. Upgrade, pause, or extend anytime directly with your shop
-              account.
+              Pick a plan and onboard your shop in under a minute. Full access to all features
+              immediately upon sign-up.
             </p>
           </div>
 
@@ -507,9 +495,9 @@ export function LandingPage() {
             <div className="md:col-span-2">
               <BrandLogo variant="dark" size="sm" />
               <p className="text-sm text-slate-400 mt-3 max-w-md leading-relaxed">
-                Smart GST billing, automatic stock tracking, and staff attendance software built
-                specifically for Indian kirana stores, apparel outlets, stationery shops, and
-                hardware merchants.
+                Royal BizEdge — Smart GST billing, automatic stock tracking, and live photo/GPS
+                staff attendance software built for Indian kirana stores, apparel outlets,
+                stationery shops, and hardware merchants.
               </p>
             </div>
 
@@ -546,7 +534,7 @@ export function LandingPage() {
             <div>
               <div className="text-sm font-semibold text-white mb-3">Merchant Support</div>
               <ul className="space-y-2 text-sm text-slate-400">
-                <li>support@bizedge.in</li>
+                <li>support@royalbizedge.in</li>
                 <li className="tabular-nums">+91 731 408 2910</li>
                 <li>Indore · Bengaluru, India</li>
                 <li className="inline-flex items-center gap-1 text-xs text-slate-400 pt-1">
@@ -558,7 +546,7 @@ export function LandingPage() {
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <div>© {new Date().getFullYear()} BizEdge Retail Technologies Pvt. Ltd. All rights reserved.</div>
+            <div>© {new Date().getFullYear()} Royal BizEdge Retail Technologies Pvt. Ltd. All rights reserved.</div>
             <div>Made for Indian Shopkeepers</div>
           </div>
         </div>

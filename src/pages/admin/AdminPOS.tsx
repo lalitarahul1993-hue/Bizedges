@@ -277,7 +277,9 @@ export function AdminPOS({
             })}
             {filteredProducts.length === 0 && (
               <div className="col-span-full py-10 text-center text-sm text-slate-500">
-                No items found matching &ldquo;{search}&rdquo;.
+                {products.length === 0
+                  ? 'No products added yet. Add items in Inventory & Stock to start billing.'
+                  : `No items found matching "${search}".`}
               </div>
             )}
           </div>

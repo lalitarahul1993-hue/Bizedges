@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { LandingPage } from './pages/LandingPage';
@@ -16,22 +16,10 @@ function RoleRoute({
   requiredRole: UserRole;
   children: React.ReactNode;
 }) {
-  const { session, quickLoginDemo } = useApp();
-
-  // If someone navigates directly to /super-admin, /admin, or /staff via URL,
-  // auto-initialize the corresponding demo session smoothly so Vercel direct route loads always work.
-  useEffect(() => {
-    if (!session || session.role !== requiredRole) {
-      quickLoginDemo(requiredRole);
-    }
-  }, [requiredRole, session?.role]);
+  const { session } = useApp();
 
   if (!session || session.role !== requiredRole) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-sm text-slate-500">
-        Loading workspace...
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;

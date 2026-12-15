@@ -1,13 +1,8 @@
 import { useState } from 'react';
-import { Check, Copy, MessageCircle, Printer, X } from 'lucide-react';
+import { MessageCircle, Printer, X } from 'lucide-react';
 import type { Invoice, Shop } from '../types';
 import { useApp } from '../context/AppContext';
-import {
-  buildWhatsAppBillUrl,
-  formatBillSummaryText,
-  formatDateIN,
-  formatINR,
-} from '../utils/formatters';
+import { buildWhatsAppBillUrl, formatDateIN, formatINR } from '../utils/formatters';
 
 interface InvoiceModalProps {
   invoice: Invoice;
@@ -16,22 +11,10 @@ interface InvoiceModalProps {
 }
 
 export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
-  const { triggerPrintInvoice, pushToast } = useApp();
+  const { triggerPrintInvoice } = useApp();
   const [format, setFormat] = useState<'a4' | 'thermal'>('a4');
-  const [copied, setCopied] = useState(false);
 
   const whatsappUrl = buildWhatsAppBillUrl(invoice, shop);
-
-  const handleCopySummary = async () => {
-    try {
-      await navigator.clipboard.writeText(formatBillSummaryText(invoice, shop));
-      setCopied(true);
-      pushToast('Bill summary copied for WhatsApp', 'success');
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      pushToast('Copy failed — use the Send on WhatsApp link', 'warning');
-    }
-  };
 
   return (
     <div
@@ -41,7 +24,7 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
       aria-label="Invoice Preview"
     >
       <div className="bg-white border border-slate-200 rounded-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-        {/* Top Action Bar */}
+        {/* Top Action Bar — Clear Close Button, Print Bill, WhatsApp (No Copy Text) */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
             <h3 className="font-display font-semibold text-slate-900 text-base">
@@ -74,14 +57,6 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCopySummary}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied' : 'Copy Text'}
-            </button>
             <a
               href={whatsappUrl}
               target="_blank"
@@ -94,7 +69,7 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
             <button
               type="button"
               onClick={() => triggerPrintInvoice(invoice, shop, format)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               Print Bill
@@ -103,9 +78,10 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
               type="button"
               onClick={onClose}
               aria-label="Close invoice preview"
-              className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-200/70 transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
+              Close
             </button>
           </div>
         </div>

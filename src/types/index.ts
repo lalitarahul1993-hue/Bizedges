@@ -116,6 +116,20 @@ export interface StaffMember {
   photoDataUrl?: string;
   joinedDate: string; // YYYY-MM-DD
   status: 'active' | 'inactive';
+  // Shift timing, late penalty & hourly overtime settings
+  shiftCheckIn: string; // HH:mm e.g. "09:30"
+  shiftCheckOut: string; // HH:mm e.g. "18:30"
+  lateGraceMinutes: number; // e.g. 10
+  latePenaltyAmount: number; // ₹ deducted per late check-in
+  overtimeRatePerHour: number; // ₹ paid per overtime hour
+}
+
+export interface GeoLocationStamp {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  address: string;
+  capturedAt: string; // ISO timestamp
 }
 
 export interface AttendanceRecord {
@@ -125,7 +139,15 @@ export interface AttendanceRecord {
   date: string; // YYYY-MM-DD
   checkIn?: string; // HH:mm
   checkOut?: string; // HH:mm
+  checkInPhoto?: string; // Live camera JPEG dataUrl
+  checkInLocation?: GeoLocationStamp;
+  checkOutPhoto?: string; // Live camera JPEG dataUrl
+  checkOutLocation?: GeoLocationStamp;
   totalHours: number;
+  lateMinutes: number;
+  latePenalty: number;
+  overtimeHours: number;
+  overtimePay: number;
   status: 'present' | 'half_day' | 'absent';
 }
 
@@ -133,12 +155,16 @@ export interface SalarySlip {
   id: string;
   shopId: string;
   staffId: string;
-  monthLabel: string; // e.g., "November 2026"
+  monthLabel: string; // e.g., "December 2026"
   monthKey: string; // YYYY-MM
   basicSalary: number;
   workingDays: number;
   daysWorked: number;
-  deductions: number;
+  lateDays: number;
+  latePenaltyTotal: number;
+  overtimeHoursTotal: number;
+  overtimePayTotal: number;
+  deductions: number; // Other deductions / advance
   bonus: number;
   netPayable: number;
   status: 'draft' | 'approved' | 'paid';
