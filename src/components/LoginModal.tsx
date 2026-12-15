@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Building2, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  X,
+} from 'lucide-react';
 import type { BusinessCategory, PlanId } from '../types';
 import { useApp } from '../context/AppContext';
 import { BrandLogo } from './BrandLogo';
@@ -27,12 +35,14 @@ export function LoginModal({
   onClose,
 }: LoginModalProps) {
   const navigate = useNavigate();
-  const { loginWithCredentials, registerShopAndLogin } = useApp();
+  const { loginWithCredentials, registerShopAndLogin, recoverPassword } = useApp();
 
-  const [tab, setTab] = useState<'login' | 'trial'>(initialTab);
+  const [tab, setTab] = useState<'login' | 'trial' | 'recover'>(initialTab);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   // Real Client Onboarding / Signup state
   const [shopName, setShopName] = useState('');
@@ -40,10 +50,18 @@ export function LoginModal({
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
+  const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [gstin, setGstin] = useState('');
   const [category, setCategory] = useState<BusinessCategory>(initialCategory);
   const [plan, setPlan] = useState<PlanId>(initialPlan);
   const [address, setAddress] = useState('');
+
+  // Forgot / Recover Password state
+  const [recoverId, setRecoverId] = useState('');
+  const [recoverPhone, setRecoverPhone] = useState('');
+  const [recoverNewPassword, setRecoverNewPassword] = useState('');
+  const [showRecoverPassword, setShowRecoverPassword] = useState(false);
+
   const isEnterprise = category === 'Company, SME & Factory';
 
   const routeByRole = (role: 'super_admin' | 'admin' | 'staff') => {
@@ -56,6 +74,7 @@ export function LoginModal({
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSuccessMsg('');
     const res = loginWithCredentials(identifier, password);
     if (!res.ok || !res.role) {
       setError(res.error || 'Could not sign in.');
@@ -67,6 +86,7 @@ export function LoginModal({
   const handleSignupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSuccessMsg('');
     const result = registerShopAndLogin({
       name: shopName,
       ownerName,
@@ -85,6 +105,23 @@ export function LoginModal({
     routeByRole('admin');
   };
 
+  const handleRecoverSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccessMsg('');
+    const result = recoverPassword(recoverId, recoverPhone, recoverNewPassword);
+    if (!result.ok) {
+      setError(result.error || 'Could not recover password.');
+      return;
+    }
+    setIdentifier(recoverId.trim());
+    setPassword('');
+    setRecoverPhone('');
+    setRecoverNewPassword('');
+    setTab('login');
+    setSuccessMsg('Password reset successfully. Sign in with your new password below.');
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-4"
@@ -94,17 +131,7 @@ export function LoginModal({
     >
       <div className="bg-white text-slate-900 border border-slate-200 rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back
-            </button>
-            <BrandLogo size="sm" />
-          </div>
+          <BrandLogo size="sm" />
           <button
             type="button"
             onClick={onClose}
@@ -118,35 +145,49 @@ export function LoginModal({
 
         <div className="p-6">
           {/* Segmented Tab Switch */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('trial');
-                setError('');
-              }}
-              className={`py-2 text-sm font-medium rounded-md transition-colors ${
-                tab === 'trial' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              New Client Sign Up
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('login');
-                setError('');
-              }}
-              className={`py-2 text-sm font-medium rounded-md transition-colors ${
-                tab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Sign In
-            </button>
-          </div>
+          {tab !== 'recover' && (
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('trial');
+                  setError('');
+                  setSuccessMsg('');
+                }}
+                className={`py-2 text-sm font-medium rounded-md transition-colors ${
+                  tab === 'trial'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                New Client Sign Up
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('login');
+                  setError('');
+                }}
+                className={`py-2 text-sm font-medium rounded-md transition-colors ${
+                  tab === 'login'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sign In
+              </button>
+            </div>
+          )}
 
-          {tab === 'login' ? (
+          {tab === 'login' && (
             <form onSubmit={handleLoginSubmit} className="space-y-4">
+              {successMsg && (
+                <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Owner Email, Staff Login ID, or Super Admin Email
@@ -160,16 +201,45 @@ export function LoginModal({
                   required
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">Password</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full px-3.5 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
-                  required
-                />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700">Password</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoverId(identifier);
+                      setError('');
+                      setSuccessMsg('');
+                      setTab('recover');
+                    }}
+                    className="text-xs font-semibold text-indigo-700 hover:text-indigo-800"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full pl-3.5 pr-11 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword((prev) => !prev)}
+                    aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
+                  >
+                    {showLoginPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {error && (
@@ -194,7 +264,106 @@ export function LoginModal({
                 </div>
               </div>
             </form>
-          ) : (
+          )}
+
+          {tab === 'recover' && (
+            <form onSubmit={handleRecoverSubmit} className="space-y-4">
+              <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-950">
+                <KeyRound className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-slate-900">Recover Account Password</div>
+                  <p className="text-slate-600 mt-0.5">
+                    Verify your registered Business Email (or Staff Login ID) along with your
+                    registered 10-digit mobile number to set a new password immediately.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Registered Business Email or Staff Login ID *
+                </label>
+                <input
+                  type="text"
+                  value={recoverId}
+                  onChange={(e) => setRecoverId(e.target.value)}
+                  placeholder="e.g. owner@company.in or staff.login"
+                  className="w-full px-3.5 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Registered Mobile / WhatsApp Number *
+                </label>
+                <input
+                  type="tel"
+                  value={recoverPhone}
+                  onChange={(e) => setRecoverPhone(e.target.value)}
+                  placeholder="10-digit registered mobile number"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  New Password *
+                </label>
+                <div className="relative">
+                  <input
+                    type={showRecoverPassword ? 'text' : 'password'}
+                    value={recoverNewPassword}
+                    onChange={(e) => setRecoverNewPassword(e.target.value)}
+                    placeholder="Enter new password (min 4 characters)"
+                    className="w-full pl-3.5 pr-11 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoverPassword((prev) => !prev)}
+                    aria-label={showRecoverPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
+                  >
+                    {showRecoverPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setTab('login');
+                  }}
+                  className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold rounded-lg transition-colors"
+                >
+                  Reset Password
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === 'trial' && (
             <form onSubmit={handleSignupSubmit} className="space-y-4">
               <div
                 className={`flex items-center gap-2 text-xs rounded-lg px-3.5 py-2.5 border ${
@@ -313,14 +482,28 @@ export function LoginModal({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Set Password *</label>
-                  <input
-                    type="password"
-                    value={ownerPassword}
-                    onChange={(e) => setOwnerPassword(e.target.value)}
-                    placeholder="Min 4 characters"
-                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      type={showSignupPassword ? 'text' : 'password'}
+                      value={ownerPassword}
+                      onChange={(e) => setOwnerPassword(e.target.value)}
+                      placeholder="Min 4 characters"
+                      className="w-full pl-3 pr-10 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSignupPassword((prev) => !prev)}
+                      aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
+                    >
+                      {showSignupPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 

@@ -187,6 +187,7 @@ export function SuperAdminDashboard() {
       activeTab={activeTab}
       onSelectTab={handleSelectTab}
       onBack={handleBack}
+      showBackButton={activeTab !== 'overview' || tabHistory.length > 0}
       headerAction={
         <button
           type="button"

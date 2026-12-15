@@ -20,6 +20,7 @@ interface DashboardShellProps {
   activeTab: string;
   onSelectTab: (id: string) => void;
   onBack?: () => void;
+  showBackButton?: boolean;
   headerAction?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -32,12 +33,14 @@ export function DashboardShell({
   activeTab,
   onSelectTab,
   onBack,
+  showBackButton = true,
   headerAction,
   children,
 }: DashboardShellProps) {
   const navigate = useNavigate();
   const { session, logout } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
   const activeNav = navItems.find((n) => n.id === activeTab);
 
@@ -53,7 +56,9 @@ export function DashboardShell({
     }
   };
 
-  const handleSignOut = () => {
+  const confirmSignOut = () => {
+    setLogoutModalOpen(false);
+    setDrawerOpen(false);
     logout();
     navigate('/');
   };
@@ -84,7 +89,7 @@ export function DashboardShell({
 
       {/* Workspace Identity */}
       <div className="px-5 py-4 border-b border-slate-100">
-        <div className="text-[11px] font-medium text-indigo-700">{roleLabel}</div>
+        <div className="text-[11px] font-medium text-sky-700">{roleLabel}</div>
         <div className="font-display font-bold text-sm text-slate-900 truncate mt-0.5">
           {workspaceName}
         </div>
@@ -108,12 +113,12 @@ export function DashboardShell({
               }}
               className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
-                  ? 'bg-indigo-50 text-indigo-800'
+                  ? 'bg-sky-50 text-sky-900'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-700' : 'text-slate-400'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-700' : 'text-slate-400'}`} />
                 <span className="truncate">{item.label}</span>
               </span>
               {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
@@ -134,11 +139,11 @@ export function DashboardShell({
         </div>
         <button
           type="button"
-          onClick={handleSignOut}
+          onClick={() => setLogoutModalOpen(true)}
           className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold text-rose-700 bg-rose-50/70 hover:bg-rose-100 rounded-lg transition-colors whitespace-nowrap"
         >
           <LogOut className="w-3.5 h-3.5" />
-          Sign Out
+          Log Out
         </button>
       </div>
     </div>
@@ -167,7 +172,7 @@ export function DashboardShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
-        {/* Contextual Top Bar with Always-Visible Back Button */}
+        {/* Contextual Top Bar */}
         <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -179,16 +184,18 @@ export function DashboardShell({
               <Menu className="w-5 h-5" />
             </button>
 
-            <button
-              type="button"
-              onClick={handleBackClick}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back
-            </button>
+            {showBackButton && (
+              <button
+                type="button"
+                onClick={handleBackClick}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back
+              </button>
+            )}
 
-            <div className="min-w-0 pl-1">
+            <div className="min-w-0 pl-0.5">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
                 <span className="hidden sm:inline truncate">{workspaceName}</span>
                 <span className="hidden sm:inline" aria-hidden="true">/</span>
@@ -200,7 +207,7 @@ export function DashboardShell({
           <div className="flex items-center gap-2.5 shrink-0">
             {headerAction}
             <div className="hidden sm:flex items-center gap-2 pl-2.5 border-l border-slate-200 text-xs">
-              <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-800 font-semibold flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-full bg-sky-100 text-sky-900 font-semibold flex items-center justify-center shrink-0">
                 {(session?.name || 'U').charAt(0).toUpperCase()}
               </div>
               <span className="font-medium text-slate-800 max-w-[120px] truncate">
@@ -230,7 +237,7 @@ export function DashboardShell({
               type="button"
               onClick={() => onSelectTab(item.id)}
               className={`flex-1 flex flex-col items-center justify-center py-1 gap-0.5 text-[11px] font-medium transition-colors ${
-                isActive ? 'text-indigo-700' : 'text-slate-500'
+                isActive ? 'text-sky-700' : 'text-slate-500'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -239,6 +246,57 @@ export function DashboardShell({
           );
         })}
       </nav>
+
+      {/* English Logout Confirmation Pop-up */}
+      {logoutModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Logout"
+        >
+          <div className="bg-white text-slate-900 border border-slate-200 rounded-xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <LogOut className="w-4 h-4 text-rose-600" />
+                <h3 className="font-display font-bold text-base text-slate-900">Confirm Logout</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogoutModalOpen(false)}
+                aria-label="Close dialog"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-5">
+              <p className="text-sm text-slate-700 leading-relaxed">
+                Are you sure you want to log out of your Royal BizEdge account? You can sign back in
+                anytime with your email and password.
+              </p>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setLogoutModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmSignOut}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors"
+              >
+                Yes, Log Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

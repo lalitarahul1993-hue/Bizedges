@@ -96,6 +96,16 @@ interface CreateBillInput {
   shopId: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
+  customerGstin?: string;
+  customerAddress?: string;
+  placeOfSupply?: string;
+  poNumber?: string;
+  dueDate?: string;
+  paymentTerms?: string;
+  discountAmount?: number;
+  shippingCharges?: number;
+  invoiceNotes?: string;
   applyGst: boolean;
   taxMode: TaxMode;
   paymentMethod: PaymentMethod;
@@ -144,6 +154,12 @@ interface AppContextValue {
     password: string
   ) => { ok: boolean; error?: string; role?: AuthSession['role'] };
   registerShopAndLogin: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
+  recoverPassword: (
+    identifier: string,
+    phone: string,
+    newPassword: string
+  ) => { ok: boolean; error?: string; accountType?: 'owner' | 'staff' };
+  updateOwnerPassword: (shopId: string, newPassword: string) => void;
   openShopAsOwner: (shopId: string) => void;
   logout: () => void;
 
@@ -410,6 +426,75 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, shop: newShop };
   };
 
+  const recoverPassword = (
+    identifier: string,
+    phone: string,
+    newPassword: string
+  ): { ok: boolean; error?: string; accountType?: 'owner' | 'staff' } => {
+    const cleanId = identifier.trim().toLowerCase();
+    const cleanPhoneDigits = phone.replace(/\D/g, '').slice(-10);
+    const cleanNewPass = newPassword.trim();
+
+    if (!cleanId || cleanPhoneDigits.length < 10) {
+      return {
+        ok: false,
+        error: 'Enter your registered email / staff login ID and 10-digit mobile number.',
+      };
+    }
+    if (cleanNewPass.length < 4) {
+      return { ok: false, error: 'New password must be at least 4 characters long.' };
+    }
+
+    const matchedShop = state.shops.find(
+      (s) =>
+        s.ownerEmail.toLowerCase() === cleanId &&
+        s.phone.replace(/\D/g, '').slice(-10) === cleanPhoneDigits
+    );
+    if (matchedShop) {
+      setState((prev) => ({
+        ...prev,
+        shops: prev.shops.map((s) =>
+          s.id === matchedShop.id ? { ...s, ownerPassword: cleanNewPass } : s
+        ),
+      }));
+      pushToast('Owner password reset successfully. You can now sign in.', 'success');
+      return { ok: true, accountType: 'owner' };
+    }
+
+    const matchedStaff = state.staff.find(
+      (st) =>
+        st.loginId.toLowerCase() === cleanId &&
+        st.phone.replace(/\D/g, '').slice(-10) === cleanPhoneDigits
+    );
+    if (matchedStaff) {
+      setState((prev) => ({
+        ...prev,
+        staff: prev.staff.map((st) =>
+          st.id === matchedStaff.id ? { ...st, password: cleanNewPass } : st
+        ),
+      }));
+      pushToast('Staff password reset successfully. You can now sign in.', 'success');
+      return { ok: true, accountType: 'staff' };
+    }
+
+    return {
+      ok: false,
+      error: 'No matching account found for this Email / Staff Login ID and registered mobile number.',
+    };
+  };
+
+  const updateOwnerPassword = (shopId: string, newPassword: string) => {
+    const cleanPass = newPassword.trim();
+    if (cleanPass.length < 4) return;
+    setState((prev) => ({
+      ...prev,
+      shops: prev.shops.map((s) =>
+        s.id === shopId ? { ...s, ownerPassword: cleanPass } : s
+      ),
+    }));
+    pushToast('Account password updated successfully', 'success');
+  };
+
   const openShopAsOwner = (shopId: string) => {
     const targetShop = state.shops.find((s) => s.id === shopId);
     if (!targetShop) return;
@@ -573,10 +658,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sgstTotal = Math.round(billItems.reduce((s, it) => s + it.sgst, 0) * 100) / 100;
     const igstTotal = Math.round(billItems.reduce((s, it) => s + it.igst, 0) * 100) / 100;
     const taxTotal = Math.round((cgstTotal + sgstTotal + igstTotal) * 100) / 100;
-    const grandTotal = Math.round((subtotal + taxTotal) * 100) / 100;
+    const discountAmount = Math.max(0, Math.round((input.discountAmount || 0) * 100) / 100);
+    const shippingCharges = Math.max(0, Math.round((input.shippingCharges || 0) * 100) / 100);
+    const grandTotal = Math.max(
+      0,
+      Math.round((subtotal - discountAmount + taxTotal + shippingCharges) * 100) / 100
+    );
     const totalCost =
       Math.round(billItems.reduce((s, it) => s + it.purchasePrice * it.quantity, 0) * 100) / 100;
-    const netProfit = Math.round((subtotal - totalCost) * 100) / 100;
+    const netProfit = Math.round((subtotal - discountAmount - totalCost) * 100) / 100;
 
     const shopInvoiceCount = state.invoices.filter((inv) => inv.shopId === input.shopId).length;
     const seq = 1001 + shopInvoiceCount;
@@ -591,6 +681,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       date: today,
       customerName: input.customerName.trim() || 'Walk-in Customer',
       customerPhone: input.customerPhone.trim(),
+      customerEmail: (input.customerEmail || '').trim() || undefined,
+      customerGstin: (input.customerGstin || '').trim().toUpperCase() || undefined,
+      customerAddress: (input.customerAddress || '').trim() || undefined,
+      placeOfSupply: (input.placeOfSupply || '').trim() || undefined,
+      poNumber: (input.poNumber || '').trim() || undefined,
+      dueDate: (input.dueDate || '').trim() || undefined,
+      paymentTerms: (input.paymentTerms || '').trim() || undefined,
+      discountAmount: discountAmount > 0 ? discountAmount : undefined,
+      shippingCharges: shippingCharges > 0 ? shippingCharges : undefined,
+      invoiceNotes: (input.invoiceNotes || '').trim() || undefined,
       applyGst: input.applyGst,
       taxMode: input.taxMode,
       items: billItems,
@@ -1068,6 +1168,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         loginWithCredentials,
         registerShopAndLogin,
+        recoverPassword,
+        updateOwnerPassword,
         openShopAsOwner,
         logout,
         addShop,

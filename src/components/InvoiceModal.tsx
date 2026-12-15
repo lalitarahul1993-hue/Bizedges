@@ -1,8 +1,13 @@
 import { useState } from 'react';
-import { MessageCircle, Printer, X } from 'lucide-react';
+import { Building2, MessageCircle, Printer, X } from 'lucide-react';
 import type { Invoice, Shop } from '../types';
 import { useApp } from '../context/AppContext';
-import { buildWhatsAppBillUrl, formatDateIN, formatINR } from '../utils/formatters';
+import {
+  amountToIndianWords,
+  buildWhatsAppBillUrl,
+  formatDateIN,
+  formatINR,
+} from '../utils/formatters';
 
 interface InvoiceModalProps {
   invoice: Invoice;
@@ -18,12 +23,12 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 print-hide"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-4 print-hide"
       role="dialog"
       aria-modal="true"
       aria-label="Invoice Preview"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl max-h-[93vh] flex flex-col overflow-hidden shadow-2xl">
         {/* Top Action Bar — Clear Close Button, Print Bill, WhatsApp (No Copy Text) */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
@@ -40,7 +45,7 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                A4 Invoice
+                A4 Professional Invoice
               </button>
               <button
                 type="button"
@@ -87,9 +92,9 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
         </div>
 
         {/* Invoice Visual Body */}
-        <div className="overflow-y-auto p-6 bg-slate-100/70 flex justify-center">
+        <div className="overflow-y-auto p-5 sm:p-7 bg-slate-100/80 flex justify-center">
           {format === 'thermal' ? (
-            <div className="w-[320px] bg-white border border-slate-200 rounded-lg p-5 font-mono text-xs text-slate-900 shadow-xs">
+            <div className="w-[330px] bg-white border border-slate-200 rounded-lg p-5 font-mono text-xs text-slate-900 shadow-xs">
               <div className="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
                 {shop.logoDataUrl && (
                   <img
@@ -108,7 +113,9 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
 
               <div className="space-y-0.5 text-[11px] border-b border-dashed border-slate-300 pb-2.5 mb-2.5">
                 <div className="flex justify-between">
-                  <span className="font-semibold">{invoice.applyGst ? 'TAX INVOICE' : 'ESTIMATE / MEMO'}</span>
+                  <span className="font-semibold">
+                    {invoice.applyGst ? 'TAX INVOICE' : 'ESTIMATE / MEMO'}
+                  </span>
                   <span>{invoice.invoiceNumber}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
@@ -119,6 +126,14 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
                   Customer: {invoice.customerName}
                   {invoice.customerPhone ? ` · ${invoice.customerPhone}` : ''}
                 </div>
+                {invoice.customerGstin && (
+                  <div className="text-[10px] text-slate-600">
+                    Buyer GSTIN: {invoice.customerGstin}
+                  </div>
+                )}
+                {invoice.poNumber && (
+                  <div className="text-[10px] text-slate-600">PO #: {invoice.poNumber}</div>
+                )}
               </div>
 
               <div className="space-y-2 border-b border-dashed border-slate-300 pb-3 mb-3">
@@ -130,7 +145,9 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
                         {item.quantity} {item.unit} x {formatINR(item.sellingPrice, true)}
                         {invoice.applyGst ? ` (+${item.gstRate}% GST)` : ''}
                       </span>
-                      <span className="font-semibold text-slate-900">{formatINR(item.total, true)}</span>
+                      <span className="font-semibold text-slate-900">
+                        {formatINR(item.total, true)}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -141,6 +158,12 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
                   <span>Subtotal</span>
                   <span>{formatINR(invoice.subtotal, true)}</span>
                 </div>
+                {invoice.discountAmount && invoice.discountAmount > 0 ? (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discount</span>
+                    <span>- {formatINR(invoice.discountAmount, true)}</span>
+                  </div>
+                ) : null}
                 {invoice.applyGst && invoice.taxMode === 'cgst_sgst' && (
                   <>
                     <div className="flex justify-between text-slate-600">
@@ -159,6 +182,12 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
                     <span>{formatINR(invoice.igstTotal, true)}</span>
                   </div>
                 )}
+                {invoice.shippingCharges && invoice.shippingCharges > 0 ? (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Shipping</span>
+                    <span>+ {formatINR(invoice.shippingCharges, true)}</span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between text-sm font-bold border-t border-dashed border-slate-300 pt-2 mt-1.5">
                   <span>TOTAL</span>
                   <span>{formatINR(invoice.grandTotal, true)}</span>
@@ -172,127 +201,282 @@ export function InvoiceModal({ invoice, shop, onClose }: InvoiceModalProps) {
               )}
             </div>
           ) : (
-            <div className="w-full bg-white border border-slate-200 rounded-lg p-7 text-sm text-slate-900 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-5 mb-5">
-                <div className="flex items-start gap-3.5">
-                  {shop.logoDataUrl && (
-                    <img
-                      src={shop.logoDataUrl}
-                      alt={shop.name}
-                      className="h-14 w-14 object-contain border border-slate-200 rounded-lg p-1 shrink-0"
-                    />
-                  )}
-                  <div>
-                    <h2 className="text-lg font-display font-bold text-slate-900">{shop.name}</h2>
-                    <p className="text-xs text-slate-600 max-w-md mt-1">{shop.address}</p>
-                    <p className="text-xs text-slate-600 mt-1">
-                      Phone: +91 {shop.phone}
-                      {invoice.applyGst && shop.gstin ? ` · GSTIN: ${shop.gstin}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <div className="sm:text-right">
-                  <div className="text-xs font-semibold text-indigo-700">
-                    {invoice.applyGst ? 'Tax Invoice (GST)' : 'Cash Memo / Non-GST Estimate'}
-                  </div>
-                  <div className="font-mono text-sm font-semibold text-slate-900 mt-1">
-                    {invoice.invoiceNumber}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {formatDateIN(invoice.date)} · {invoice.paymentMethod}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap justify-between gap-4 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 mb-5 text-xs">
-                <div>
-                  <div className="text-slate-500">Customer</div>
-                  <div className="font-semibold text-slate-900 text-sm mt-0.5">{invoice.customerName}</div>
-                  {invoice.customerPhone && (
-                    <div className="text-slate-600">+91 {invoice.customerPhone}</div>
-                  )}
-                </div>
-                <div className="sm:text-right">
-                  <div className="text-slate-500">Generated By</div>
-                  <div className="font-medium text-slate-900 mt-0.5">{invoice.createdByName}</div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse mb-5">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2 pr-2 text-left font-medium">#</th>
-                      <th className="py-2 px-2 text-left font-medium">Item</th>
-                      {invoice.applyGst && <th className="py-2 px-2 text-left font-medium">HSN</th>}
-                      <th className="py-2 px-2 text-right font-medium">Qty</th>
-                      <th className="py-2 px-2 text-right font-medium">Rate</th>
-                      {invoice.applyGst && <th className="py-2 px-2 text-right font-medium">GST</th>}
-                      <th className="py-2 pl-2 text-right font-medium">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 tabular-nums">
-                    {invoice.items.map((item, i) => (
-                      <tr key={item.productId}>
-                        <td className="py-2.5 pr-2 text-slate-500">{i + 1}</td>
-                        <td className="py-2.5 px-2 font-medium text-slate-900">{item.name}</td>
-                        {invoice.applyGst && (
-                          <td className="py-2.5 px-2 font-mono text-slate-600">{item.hsnCode}</td>
-                        )}
-                        <td className="py-2.5 px-2 text-right text-slate-700">
-                          {item.quantity} {item.unit}
-                        </td>
-                        <td className="py-2.5 px-2 text-right text-slate-700">
-                          {formatINR(item.sellingPrice, true)}
-                        </td>
-                        {invoice.applyGst && (
-                          <td className="py-2.5 px-2 text-right text-slate-600">{item.gstRate}%</td>
-                        )}
-                        <td className="py-2.5 pl-2 text-right font-semibold text-slate-900">
-                          {formatINR(item.total, true)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex justify-end">
-                <div className="w-full sm:w-72 space-y-1.5 text-xs tabular-nums border-t border-slate-200 pt-3">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Subtotal</span>
-                    <span className="font-medium text-slate-900">{formatINR(invoice.subtotal, true)}</span>
-                  </div>
-                  {invoice.applyGst && invoice.taxMode === 'cgst_sgst' && (
-                    <>
-                      <div className="flex justify-between text-slate-600">
-                        <span>CGST</span>
-                        <span>{formatINR(invoice.cgstTotal, true)}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-600">
-                        <span>SGST</span>
-                        <span>{formatINR(invoice.sgstTotal, true)}</span>
-                      </div>
-                    </>
-                  )}
-                  {invoice.applyGst && invoice.taxMode === 'igst' && (
-                    <div className="flex justify-between text-slate-600">
-                      <span>IGST</span>
-                      <span>{formatINR(invoice.igstTotal, true)}</span>
+            /* Executive Corporate A4 Professional Invoice */
+            <div className="w-full bg-white border border-slate-200 rounded-xl overflow-hidden shadow-md text-slate-900">
+              {/* Top Navy Accent Banner */}
+              <div className="bg-[#0B1325] text-white px-7 py-6 border-b-4 border-sky-500">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
+                  <div className="flex items-start gap-4">
+                    <div className="h-14 w-14 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center overflow-hidden shrink-0">
+                      {shop.logoDataUrl ? (
+                        <img
+                          src={shop.logoDataUrl}
+                          alt={shop.name}
+                          className="h-full w-full object-contain p-1.5 bg-white rounded-lg"
+                        />
+                      ) : (
+                        <Building2 className="w-7 h-7 text-sky-400" />
+                      )}
                     </div>
-                  )}
-                  <div className="flex justify-between text-base font-bold text-slate-900 border-t border-slate-300 pt-2.5 mt-1">
-                    <span>Grand Total</span>
-                    <span>{formatINR(invoice.grandTotal, true)}</span>
+                    <div>
+                      <h2 className="text-xl font-display font-bold tracking-tight text-white">
+                        {shop.name}
+                      </h2>
+                      <p className="text-xs text-slate-300 max-w-md mt-1 leading-relaxed">
+                        {shop.address}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 mt-1.5">
+                        <span>Phone: +91 {shop.phone}</span>
+                        {invoice.applyGst && shop.gstin && (
+                          <span className="font-mono text-sky-300 font-semibold">
+                            GSTIN: {shop.gstin}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="sm:text-right shrink-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sky-400">
+                      {invoice.applyGst ? 'Tax Invoice' : 'Bill of Supply'}
+                    </div>
+                    <div className="font-mono text-lg font-bold text-white mt-1">
+                      {invoice.invoiceNumber}
+                    </div>
+                    <div className="text-xs text-slate-300 mt-1">
+                      Issued: {formatDateIN(invoice.date)}
+                    </div>
+                    {invoice.dueDate && (
+                      <div className="text-xs text-amber-300 mt-0.5">
+                        Due Date: {formatDateIN(invoice.dueDate)}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {shop.invoiceFooter && (
-                <p className="text-xs text-slate-500 border-t border-slate-200 pt-4 mt-6">
-                  {shop.invoiceFooter}
-                </p>
-              )}
+              <div className="p-7 space-y-6">
+                {/* 2-Column Billed To & Invoice Metadata */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+                  <div className="md:col-span-7 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-sky-700 mb-2">
+                      Billed To / Buyer Details
+                    </div>
+                    <div className="font-display font-bold text-base text-slate-900">
+                      {invoice.customerName}
+                    </div>
+                    {invoice.customerAddress && (
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        {invoice.customerAddress}
+                      </p>
+                    )}
+                    <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-700">
+                      {invoice.customerPhone && (
+                        <div>
+                          <span className="text-slate-400">Phone:</span>{' '}
+                          <span className="font-mono">+91 {invoice.customerPhone}</span>
+                        </div>
+                      )}
+                      {invoice.customerEmail && (
+                        <div>
+                          <span className="text-slate-400">Email:</span> {invoice.customerEmail}
+                        </div>
+                      )}
+                      {invoice.customerGstin && (
+                        <div className="sm:col-span-2">
+                          <span className="text-slate-400">Buyer GSTIN:</span>{' '}
+                          <span className="font-mono font-semibold text-slate-900">
+                            {invoice.customerGstin}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5 text-xs">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-sky-700 mb-2">
+                      Invoice Summary
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Payment Mode</span>
+                      <span className="font-semibold text-slate-900">{invoice.paymentMethod}</span>
+                    </div>
+                    {invoice.paymentTerms && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Payment Terms</span>
+                        <span className="font-medium text-slate-900">{invoice.paymentTerms}</span>
+                      </div>
+                    )}
+                    {invoice.poNumber && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Buyer PO / Ref #</span>
+                        <span className="font-mono font-semibold text-slate-900">
+                          {invoice.poNumber}
+                        </span>
+                      </div>
+                    )}
+                    {invoice.placeOfSupply && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Place of Supply</span>
+                        <span className="font-medium text-slate-900">{invoice.placeOfSupply}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Prepared By</span>
+                      <span className="font-medium text-slate-900">{invoice.createdByName}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Line Items Table */}
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-900 text-white">
+                        <th className="py-2.5 px-3 text-left font-semibold w-9">#</th>
+                        <th className="py-2.5 px-3 text-left font-semibold">Item &amp; Description</th>
+                        {invoice.applyGst && (
+                          <th className="py-2.5 px-3 text-left font-semibold">HSN</th>
+                        )}
+                        <th className="py-2.5 px-3 text-right font-semibold">Qty</th>
+                        <th className="py-2.5 px-3 text-right font-semibold">Rate (₹)</th>
+                        {invoice.applyGst && (
+                          <th className="py-2.5 px-3 text-right font-semibold">Taxable</th>
+                        )}
+                        {invoice.applyGst && (
+                          <th className="py-2.5 px-3 text-right font-semibold">GST</th>
+                        )}
+                        <th className="py-2.5 px-3 text-right font-semibold">Total (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 tabular-nums">
+                      {invoice.items.map((item, i) => (
+                        <tr key={item.productId} className={i % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+                          <td className="py-3 px-3 text-slate-500">{i + 1}</td>
+                          <td className="py-3 px-3 font-semibold text-slate-900">{item.name}</td>
+                          {invoice.applyGst && (
+                            <td className="py-3 px-3 font-mono text-slate-600">
+                              {item.hsnCode || '—'}
+                            </td>
+                          )}
+                          <td className="py-3 px-3 text-right text-slate-700 whitespace-nowrap">
+                            {item.quantity} {item.unit}
+                          </td>
+                          <td className="py-3 px-3 text-right text-slate-700 whitespace-nowrap">
+                            {formatINR(item.sellingPrice, true)}
+                          </td>
+                          {invoice.applyGst && (
+                            <td className="py-3 px-3 text-right text-slate-700 whitespace-nowrap">
+                              {formatINR(item.subtotal, true)}
+                            </td>
+                          )}
+                          {invoice.applyGst && (
+                            <td className="py-3 px-3 text-right text-slate-600 whitespace-nowrap">
+                              {item.gstRate}%
+                            </td>
+                          )}
+                          <td className="py-3 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                            {formatINR(item.total, true)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Split Bottom: Amount in Words + Notes on Left, Financial Summary on Right */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                  <div className="md:col-span-7 space-y-4">
+                    <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-4">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.15em] text-sky-800">
+                        Amount Chargeable (In Words)
+                      </div>
+                      <div className="text-xs font-semibold text-slate-900 mt-1">
+                        {amountToIndianWords(invoice.grandTotal)}
+                      </div>
+                    </div>
+
+                    {invoice.invoiceNotes && (
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
+                        <div className="font-semibold text-slate-800 mb-1">
+                          Dispatch / Special Notes
+                        </div>
+                        <p className="text-slate-600 leading-relaxed">{invoice.invoiceNotes}</p>
+                      </div>
+                    )}
+
+                    {shop.invoiceFooter && (
+                      <div className="text-xs text-slate-500 leading-relaxed">
+                        <div className="font-semibold text-slate-700 mb-0.5">
+                          Terms &amp; Declaration
+                        </div>
+                        <p>{shop.invoiceFooter}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-5 space-y-4">
+                    <div className="border border-slate-200 rounded-xl overflow-hidden text-xs tabular-nums">
+                      <div className="p-4 space-y-2 bg-white">
+                        <div className="flex justify-between text-slate-600">
+                          <span>Taxable Subtotal</span>
+                          <span className="font-semibold text-slate-900">
+                            {formatINR(invoice.subtotal, true)}
+                          </span>
+                        </div>
+                        {invoice.discountAmount && invoice.discountAmount > 0 ? (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Discount</span>
+                            <span className="font-semibold">
+                              - {formatINR(invoice.discountAmount, true)}
+                            </span>
+                          </div>
+                        ) : null}
+                        {invoice.applyGst && invoice.taxMode === 'cgst_sgst' && (
+                          <>
+                            <div className="flex justify-between text-slate-600">
+                              <span>CGST</span>
+                              <span>{formatINR(invoice.cgstTotal, true)}</span>
+                            </div>
+                            <div className="flex justify-between text-slate-600">
+                              <span>SGST</span>
+                              <span>{formatINR(invoice.sgstTotal, true)}</span>
+                            </div>
+                          </>
+                        )}
+                        {invoice.applyGst && invoice.taxMode === 'igst' && (
+                          <div className="flex justify-between text-slate-600">
+                            <span>IGST</span>
+                            <span>{formatINR(invoice.igstTotal, true)}</span>
+                          </div>
+                        )}
+                        {invoice.shippingCharges && invoice.shippingCharges > 0 ? (
+                          <div className="flex justify-between text-slate-600">
+                            <span>Shipping / Freight</span>
+                            <span>+ {formatINR(invoice.shippingCharges, true)}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="bg-[#0B1325] text-white px-4 py-3 flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                          Grand Total
+                        </span>
+                        <span className="font-display font-bold text-lg text-white">
+                          {formatINR(invoice.grandTotal, true)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 text-right">
+                      <div className="text-[11px] text-slate-400">For {shop.name}</div>
+                      <div className="h-9" />
+                      <div className="border-t border-slate-300 pt-1.5 text-xs font-semibold text-slate-700">
+                        Authorized Signatory
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

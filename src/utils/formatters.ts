@@ -109,6 +109,68 @@ export function daysUntilDate(isoDate: string): number {
   return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+const ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function twoDigitWords(n: number): string {
+  if (n < 20) return ONES[n];
+  const t = Math.floor(n / 10);
+  const o = n % 10;
+  return o > 0 ? `${TENS[t]} ${ONES[o]}` : TENS[t];
+}
+
+function intToIndianWords(num: number): string {
+  if (num === 0) return 'Zero';
+  const parts: string[] = [];
+  const crore = Math.floor(num / 10000000);
+  const remCrore = num % 10000000;
+  const lakh = Math.floor(remCrore / 100000);
+  const remLakh = remCrore % 100000;
+  const thousand = Math.floor(remLakh / 1000);
+  const remThousand = remLakh % 1000;
+  const hundred = Math.floor(remThousand / 100);
+  const rest = remThousand % 100;
+
+  if (crore > 0) parts.push(`${intToIndianWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${twoDigitWords(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${twoDigitWords(thousand)} Thousand`);
+  if (hundred > 0) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest > 0) parts.push(twoDigitWords(rest));
+  return parts.join(' ');
+}
+
+export function amountToIndianWords(amount: number): string {
+  const safe = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  const rupees = Math.floor(safe);
+  const paise = Math.round((safe - rupees) * 100);
+  const rupeeText = `Rupees ${intToIndianWords(rupees)}`;
+  if (paise > 0) {
+    return `${rupeeText} and ${twoDigitWords(paise)} Paise Only`;
+  }
+  return `${rupeeText} Only`;
+}
+
 export function formatBillSummaryText(invoice: Invoice, shop: Shop): string {
   const lines: string[] = [];
   lines.push(`*${shop.name}*`);
@@ -117,7 +179,10 @@ export function formatBillSummaryText(invoice: Invoice, shop: Shop): string {
   lines.push(`------------------------`);
   lines.push(`${invoice.applyGst ? 'Tax Invoice' : 'Cash Memo / Estimate'}: ${invoice.invoiceNumber}`);
   lines.push(`Date: ${formatDateIN(invoice.date)}`);
+  if (invoice.poNumber) lines.push(`PO / Ref #: ${invoice.poNumber}`);
   lines.push(`Customer: ${invoice.customerName || 'Walk-in Customer'}`);
+  if (invoice.customerGstin) lines.push(`Buyer GSTIN: ${invoice.customerGstin}`);
+  if (invoice.customerAddress) lines.push(`Address: ${invoice.customerAddress}`);
   lines.push(`------------------------`);
 
   invoice.items.forEach((item, idx) => {
@@ -128,6 +193,9 @@ export function formatBillSummaryText(invoice: Invoice, shop: Shop): string {
 
   lines.push(`------------------------`);
   lines.push(`Subtotal: ${formatINR(invoice.subtotal, true)}`);
+  if (invoice.discountAmount && invoice.discountAmount > 0) {
+    lines.push(`Discount: -${formatINR(invoice.discountAmount, true)}`);
+  }
   if (invoice.applyGst) {
     if (invoice.taxMode === 'cgst_sgst') {
       lines.push(`CGST: ${formatINR(invoice.cgstTotal, true)}`);
@@ -135,6 +203,9 @@ export function formatBillSummaryText(invoice: Invoice, shop: Shop): string {
     } else {
       lines.push(`IGST: ${formatINR(invoice.igstTotal, true)}`);
     }
+  }
+  if (invoice.shippingCharges && invoice.shippingCharges > 0) {
+    lines.push(`Shipping / Freight: +${formatINR(invoice.shippingCharges, true)}`);
   }
   lines.push(`*Grand Total: ${formatINR(invoice.grandTotal, true)}*`);
   lines.push(`Payment: ${invoice.paymentMethod}`);

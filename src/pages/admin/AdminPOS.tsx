@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FileText,
   MessageCircle,
   Minus,
   Plus,
@@ -13,11 +16,19 @@ import type { CrmLead, Invoice, PaymentMethod, Product, Shop, TaxMode } from '..
 import { useApp } from '../../context/AppContext';
 import { buildWhatsAppBillUrl, formatINR } from '../../utils/formatters';
 
+export interface PrefillCustomerInfo {
+  name: string;
+  phone: string;
+  email?: string;
+  gstin?: string;
+  address?: string;
+}
+
 interface AdminPOSProps {
   shop: Shop;
   products: Product[];
   crmLeads?: CrmLead[];
-  prefillCustomer?: { name: string; phone: string } | null;
+  prefillCustomer?: PrefillCustomerInfo | null;
   onClearPrefill?: () => void;
   createdByName: string;
   createdByRole: 'admin' | 'staff';
@@ -28,6 +39,14 @@ interface CartLine {
   productId: string;
   quantity: number;
 }
+
+const PAYMENT_TERMS_OPTIONS = [
+  'Due on Receipt',
+  'Net 7 Days',
+  'Net 15 Days',
+  'Net 30 Days',
+  '50% Advance / 50% on Delivery',
+];
 
 export function AdminPOS({
   shop,
@@ -40,12 +59,27 @@ export function AdminPOS({
   onInvoiceCreated,
 }: AdminPOSProps) {
   const { createInvoice, triggerPrintInvoice } = useApp();
+  const isEnterprise = shop.category === 'Company, SME & Factory';
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [cart, setCart] = useState<CartLine[]>([]);
+
+  // Customer & Professional B2B Invoice Details
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerGstin, setCustomerGstin] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('');
+  const [poNumber, setPoNumber] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [paymentTerms, setPaymentTerms] = useState('Due on Receipt');
+  const [discountInput, setDiscountInput] = useState('');
+  const [shippingInput, setShippingInput] = useState('');
+  const [invoiceNotes, setInvoiceNotes] = useState('');
+  const [showDetailedCustomer, setShowDetailedCustomer] = useState(isEnterprise);
+
   const [applyGst, setApplyGst] = useState(true);
   const [taxMode, setTaxMode] = useState<TaxMode>('cgst_sgst');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
@@ -56,6 +90,12 @@ export function AdminPOS({
     if (prefillCustomer) {
       setCustomerName(prefillCustomer.name);
       setCustomerPhone(prefillCustomer.phone);
+      setCustomerEmail(prefillCustomer.email || '');
+      setCustomerGstin(prefillCustomer.gstin || '');
+      setCustomerAddress(prefillCustomer.address || '');
+      if (prefillCustomer.email || prefillCustomer.gstin || prefillCustomer.address) {
+        setShowDetailedCustomer(true);
+      }
       onClearPrefill?.();
     }
   }, [prefillCustomer, onClearPrefill]);
@@ -73,8 +113,8 @@ export function AdminPOS({
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        p.hsnCode.toLowerCase().includes(q)
       );
     });
   }, [products, search, selectedCategory]);
@@ -117,6 +157,9 @@ export function AdminPOS({
     );
   };
 
+  const discountAmount = Math.max(0, Number(discountInput) || 0);
+  const shippingCharges = Math.max(0, Number(shippingInput) || 0);
+
   const cartBreakdown = useMemo(() => {
     const detailed = cart
       .map((line) => {
@@ -143,10 +186,14 @@ export function AdminPOS({
     const cgstTotal = Math.round(detailed.reduce((s, d) => s + d.cgst, 0) * 100) / 100;
     const sgstTotal = Math.round(detailed.reduce((s, d) => s + d.sgst, 0) * 100) / 100;
     const igstTotal = Math.round(detailed.reduce((s, d) => s + d.igst, 0) * 100) / 100;
-    const grandTotal = Math.round((subtotal + cgstTotal + sgstTotal + igstTotal) * 100) / 100;
+    const grandTotal = Math.max(
+      0,
+      Math.round((subtotal - discountAmount + cgstTotal + sgstTotal + igstTotal + shippingCharges) * 100) /
+        100
+    );
 
     return { detailed, subtotal, cgstTotal, sgstTotal, igstTotal, grandTotal };
-  }, [cart, products, applyGst, taxMode]);
+  }, [cart, products, applyGst, taxMode, discountAmount, shippingCharges]);
 
   const handleCheckout = () => {
     setError('');
@@ -154,6 +201,16 @@ export function AdminPOS({
       shopId: shop.id,
       customerName,
       customerPhone,
+      customerEmail,
+      customerGstin,
+      customerAddress,
+      placeOfSupply,
+      poNumber,
+      dueDate,
+      paymentTerms,
+      discountAmount,
+      shippingCharges,
+      invoiceNotes,
       applyGst,
       taxMode,
       paymentMethod,
@@ -169,6 +226,16 @@ export function AdminPOS({
     setCart([]);
     setCustomerName('');
     setCustomerPhone('');
+    setCustomerEmail('');
+    setCustomerGstin('');
+    setCustomerAddress('');
+    setPlaceOfSupply('');
+    setPoNumber('');
+    setDueDate('');
+    setPaymentTerms('Due on Receipt');
+    setDiscountInput('');
+    setShippingInput('');
+    setInvoiceNotes('');
     onInvoiceCreated(result.invoice);
   };
 
@@ -217,7 +284,7 @@ export function AdminPOS({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Product Catalog Picker */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
+        <div className="lg:col-span-6 xl:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -225,8 +292,8 @@ export function AdminPOS({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search item name or SKU..."
-                className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
+                placeholder="Search item name, category, or HSN..."
+                className="w-full pl-9 pr-3 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
               />
             </div>
             <select
@@ -243,7 +310,7 @@ export function AdminPOS({
             </select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[560px] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[640px] overflow-y-auto pr-1">
             {filteredProducts.map((product) => {
               const inCart = cart.find((l) => l.productId === product.id);
               const outOfStock = product.stock <= 0;
@@ -300,11 +367,13 @@ export function AdminPOS({
         </div>
 
         {/* Right: Active Bill Builder */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="lg:col-span-6 xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div className="flex items-center gap-2">
               <ShoppingCart className="w-4 h-4 text-indigo-700" />
-              <h2 className="font-display font-bold text-base text-slate-900">Customer Bill</h2>
+              <h2 className="font-display font-bold text-base text-slate-900">
+                {isEnterprise ? 'Professional B2B Invoice Builder' : 'Customer Bill'}
+              </h2>
             </div>
             {cart.length > 0 && (
               <button
@@ -312,7 +381,7 @@ export function AdminPOS({
                 onClick={() => setCart([])}
                 className="text-xs text-slate-500 hover:text-rose-600"
               >
-                Clear
+                Clear Cart
               </button>
             )}
           </div>
@@ -330,9 +399,13 @@ export function AdminPOS({
                   if (chosen) {
                     setCustomerName(`${chosen.companyName} (${chosen.contactName})`);
                     setCustomerPhone(chosen.phone);
+                    setCustomerEmail(chosen.email || '');
+                    setCustomerGstin(chosen.gstin || '');
+                    setCustomerAddress(chosen.city || '');
+                    setShowDetailedCustomer(true);
                   }
                 }}
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-700 focus:outline-none focus:border-indigo-600"
+                className="w-full px-3 py-2 text-xs text-black border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:border-indigo-600"
               >
                 <option value="">Select a saved CRM company / client...</option>
                 {crmLeads.map((l) => (
@@ -344,18 +417,18 @@ export function AdminPOS({
             </div>
           )}
 
-          {/* Customer Details */}
+          {/* Core Customer Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Customer Name
+                {isEnterprise ? 'Buyer / Company Name' : 'Customer Name'}
               </label>
               <input
                 type="text"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Walk-in Customer"
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
+                placeholder={isEnterprise ? 'e.g. Apex Steel Traders Pvt Ltd' : 'Walk-in Customer'}
+                className="w-full px-3 py-2 text-xs text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
               />
             </div>
             <div>
@@ -367,9 +440,173 @@ export function AdminPOS({
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="10-digit mobile"
-                className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
+                className="w-full px-3 py-2 text-xs font-mono text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
               />
             </div>
+          </div>
+
+          {/* Toggle for Professional Customer & B2B Invoice Details */}
+          <div className="border border-slate-200 rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowDetailedCustomer((prev) => !prev)}
+              className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 hover:bg-slate-100/80 text-xs font-semibold text-slate-800 transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                Additional Customer, GST &amp; Invoice Details
+              </span>
+              {showDetailedCustomer ? (
+                <ChevronUp className="w-4 h-4 text-slate-500" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500" />
+              )}
+            </button>
+
+            {showDetailedCustomer && (
+              <div className="p-3 bg-white space-y-3 border-t border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Customer Email
+                    </label>
+                    <input
+                      type="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder="accounts@buyer.in"
+                      className="w-full px-2.5 py-1.5 text-xs text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Customer GSTIN
+                    </label>
+                    <input
+                      type="text"
+                      value={customerGstin}
+                      onChange={(e) => setCustomerGstin(e.target.value)}
+                      placeholder="27AABCA1234F1Z5"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Billing / Delivery Address
+                  </label>
+                  <input
+                    type="text"
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="Plot No., Street, Industrial Area, City, PIN"
+                    className="w-full px-2.5 py-1.5 text-xs text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Place of Supply (State)
+                    </label>
+                    <input
+                      type="text"
+                      value={placeOfSupply}
+                      onChange={(e) => setPlaceOfSupply(e.target.value)}
+                      placeholder="e.g. Maharashtra (27)"
+                      className="w-full px-2.5 py-1.5 text-xs text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Buyer PO / Ref Number
+                    </label>
+                    <input
+                      type="text"
+                      value={poNumber}
+                      onChange={(e) => setPoNumber(e.target.value)}
+                      placeholder="e.g. PO-2026-884"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Payment Terms
+                    </label>
+                    <select
+                      value={paymentTerms}
+                      onChange={(e) => setPaymentTerms(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs text-black bg-white border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    >
+                      {PAYMENT_TERMS_OPTIONS.map((term) => (
+                        <option key={term} value={term}>
+                          {term}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Payment Due Date
+                    </label>
+                    <input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-black bg-white border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Discount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={discountInput}
+                      onChange={(e) => setDiscountInput(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Shipping / Freight (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={shippingInput}
+                      onChange={(e) => setShippingInput(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Dispatch / Bank / Special Notes
+                  </label>
+                  <input
+                    type="text"
+                    value={invoiceNotes}
+                    onChange={(e) => setInvoiceNotes(e.target.value)}
+                    placeholder="e.g. Dispatched via Transport LR #4412 · Vehicle MH12-AB-1234"
+                    className="w-full px-2.5 py-1.5 text-xs text-black bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Optional GST Toggle */}
@@ -414,7 +651,7 @@ export function AdminPOS({
           </div>
 
           {/* Cart Items */}
-          <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto border-y border-slate-200">
+          <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto border-y border-slate-200">
             {cartBreakdown.detailed.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
                 Tap products on the left to add them to this bill.
@@ -444,7 +681,7 @@ export function AdminPOS({
                       max={product.stock}
                       value={quantity}
                       onChange={(e) => updateCartQty(product.id, Number(e.target.value) || 0)}
-                      className="w-11 text-center text-xs font-mono border border-slate-200 rounded-md py-0.5 tabular-nums"
+                      className="w-11 text-center text-xs font-mono text-black bg-white border border-slate-200 rounded-md py-0.5 tabular-nums"
                     />
                     <button
                       type="button"
@@ -493,11 +730,17 @@ export function AdminPOS({
           {/* Totals */}
           <div className="space-y-1.5 text-xs tabular-nums pt-1">
             <div className="flex justify-between text-slate-600">
-              <span>Subtotal</span>
+              <span>Taxable Subtotal</span>
               <span className="font-medium text-slate-900">
                 {formatINR(cartBreakdown.subtotal, true)}
               </span>
             </div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Discount</span>
+                <span>- {formatINR(discountAmount, true)}</span>
+              </div>
+            )}
             {applyGst && taxMode === 'cgst_sgst' && (
               <>
                 <div className="flex justify-between text-slate-600">
@@ -514,6 +757,12 @@ export function AdminPOS({
               <div className="flex justify-between text-slate-600">
                 <span>IGST</span>
                 <span>{formatINR(cartBreakdown.igstTotal, true)}</span>
+              </div>
+            )}
+            {shippingCharges > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Shipping / Freight</span>
+                <span>+ {formatINR(shippingCharges, true)}</span>
               </div>
             )}
             <div className="flex justify-between items-baseline pt-2.5 border-t border-slate-200">
@@ -536,7 +785,7 @@ export function AdminPOS({
             onClick={handleCheckout}
             className="w-full py-3 px-4 rounded-lg text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 disabled:cursor-not-allowed transition-colors"
           >
-            Generate Bill &amp; Deduct Stock ({formatINR(cartBreakdown.grandTotal, true)})
+            Generate Invoice &amp; Deduct Stock ({formatINR(cartBreakdown.grandTotal, true)})
           </button>
         </div>
       </div>

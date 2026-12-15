@@ -22,7 +22,13 @@ interface AdminCRMProps {
   shop: Shop;
   leads: CrmLead[];
   staff: StaffMember[];
-  onCreateBillForClient: (customerName: string, customerPhone: string) => void;
+  onCreateBillForClient: (client: {
+    name: string;
+    phone: string;
+    email?: string;
+    gstin?: string;
+    address?: string;
+  }) => void;
 }
 
 const STAGES: Array<{ id: CrmStage; label: string; tone: string }> = [
@@ -423,10 +429,13 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
                           <button
                             type="button"
                             onClick={() =>
-                              onCreateBillForClient(
-                                `${lead.companyName} (${lead.contactName})`,
-                                lead.phone
-                              )
+                              onCreateBillForClient({
+                                name: `${lead.companyName} (${lead.contactName})`,
+                                phone: lead.phone,
+                                email: lead.email,
+                                gstin: lead.gstin,
+                                address: lead.city,
+                              })
                             }
                             title="Create GST/Non-GST Bill for this client"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 border border-indigo-200 rounded-md"

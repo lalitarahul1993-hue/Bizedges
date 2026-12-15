@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   Camera,
   Clock,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   LogIn,
   LogOut,
@@ -83,6 +85,7 @@ export function StaffDashboard() {
   const [profName, setProfName] = useState(currentStaff?.name || '');
   const [profPhone, setProfPhone] = useState(currentStaff?.phone || '');
   const [profPassword, setProfPassword] = useState(currentStaff?.password || '');
+  const [showProfPassword, setShowProfPassword] = useState(false);
   const [profPhoto, setProfPhoto] = useState<string | undefined>(currentStaff?.photoDataUrl);
 
   useEffect(() => {
@@ -152,8 +155,7 @@ export function StaffDashboard() {
     return shopProducts.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q)
     );
   }, [shopProducts, searchItem]);
 
@@ -327,6 +329,7 @@ export function StaffDashboard() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onBack={handleBack}
+        showBackButton={activeTab !== 'attendance' || tabHistory.length > 0}
       >
         {/* 1. ATTENDANCE (LIVE PHOTO & GPS LOCATION — STRICTLY MANUAL) */}
         {activeTab === 'attendance' && (
@@ -968,14 +971,26 @@ export function StaffDashboard() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
-                <input
-                  type="password"
-                  value={profPassword}
-                  onChange={(e) => setProfPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                  required
-                />
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Account Password (View or Reset)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showProfPassword ? 'text' : 'password'}
+                    value={profPassword}
+                    onChange={(e) => setProfPassword(e.target.value)}
+                    className="w-full pl-3.5 pr-10 py-2.5 text-sm text-black bg-white border border-slate-300 rounded-lg"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowProfPassword((prev) => !prev)}
+                    aria-label={showProfPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900"
+                  >
+                    {showProfPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <button

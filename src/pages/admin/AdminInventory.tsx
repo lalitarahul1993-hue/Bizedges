@@ -15,7 +15,6 @@ const GST_RATES: GstRate[] = [0, 5, 12, 18, 28];
 interface FormState {
   name: string;
   category: string;
-  sku: string;
   purchasePrice: string;
   sellingPrice: string;
   stock: string;
@@ -28,7 +27,6 @@ interface FormState {
 const EMPTY_FORM: FormState = {
   name: '',
   category: 'General',
-  sku: '',
   purchasePrice: '',
   sellingPrice: '',
   stock: '',
@@ -67,7 +65,6 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
       return (
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
         p.hsnCode.toLowerCase().includes(q)
       );
     });
@@ -75,10 +72,7 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
 
   const openAdd = () => {
     setEditingId(null);
-    setForm({
-      ...EMPTY_FORM,
-      sku: `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
-    });
+    setForm({ ...EMPTY_FORM });
     setModalOpen(true);
   };
 
@@ -87,7 +81,6 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
     setForm({
       name: p.name,
       category: p.category,
-      sku: p.sku,
       purchasePrice: String(p.purchasePrice),
       sellingPrice: String(p.sellingPrice),
       stock: String(p.stock),
@@ -104,7 +97,7 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
     const payload = {
       name: form.name.trim(),
       category: form.category.trim() || 'General',
-      sku: form.sku.trim() || `SKU-${Date.now().toString().slice(-4)}`,
+      sku: '',
       purchasePrice: Math.max(0, Number(form.purchasePrice) || 0),
       sellingPrice: Math.max(0, Number(form.sellingPrice) || 0),
       stock: Math.max(0, Number(form.stock) || 0),
@@ -174,8 +167,8 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search item, SKU, HSN..."
-                className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg w-52 focus:outline-none focus:border-indigo-600"
+                placeholder="Search item name, category, HSN..."
+                className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg w-56 focus:outline-none focus:border-indigo-600"
               />
             </div>
 
@@ -216,7 +209,7 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
                 <th className="py-3 px-4 font-medium">Item Name &amp; Category</th>
-                <th className="py-3 px-3 font-medium">SKU / HSN</th>
+                <th className="py-3 px-3 font-medium">HSN Code</th>
                 <th className="py-3 px-3 font-medium text-right">Purchase (₹)</th>
                 <th className="py-3 px-3 font-medium text-right">Selling (₹)</th>
                 <th className="py-3 px-3 font-medium text-right">Margin</th>
@@ -246,8 +239,7 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                         <div className="text-xs text-slate-500">{item.category}</div>
                       </td>
                       <td className="py-3 px-3 text-xs font-mono text-slate-600 whitespace-nowrap">
-                        <div>{item.sku}</div>
-                        <div className="text-[11px] text-slate-400">HSN {item.hsnCode}</div>
+                        HSN {item.hsnCode}
                       </td>
                       <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
                         {formatINR(item.purchasePrice, true)}
@@ -338,26 +330,15 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
-                  <input
-                    type="text"
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    placeholder="e.g. Staples & Flour"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">SKU / Barcode</label>
-                  <input
-                    type="text"
-                    value={form.sku}
-                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+                <input
+                  type="text"
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  placeholder="e.g. Staples & Flour / Raw Materials"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

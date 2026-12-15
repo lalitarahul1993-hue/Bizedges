@@ -52,9 +52,13 @@ export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [tabHistory, setTabHistory] = useState<AdminTab[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
-  const [prefillCustomer, setPrefillCustomer] = useState<{ name: string; phone: string } | null>(
-    null
-  );
+  const [prefillCustomer, setPrefillCustomer] = useState<{
+    name: string;
+    phone: string;
+    email?: string;
+    gstin?: string;
+    address?: string;
+  } | null>(null);
 
   const shop = activeShop;
   const isEnterprise = shop?.category === 'Company, SME & Factory';
@@ -76,8 +80,14 @@ export function AdminDashboard() {
     }
   };
 
-  const handleCreateBillForClient = (name: string, phone: string) => {
-    setPrefillCustomer({ name, phone });
+  const handleCreateBillForClient = (client: {
+    name: string;
+    phone: string;
+    email?: string;
+    gstin?: string;
+    address?: string;
+  }) => {
+    setPrefillCustomer(client);
     handleSelectTab('pos');
   };
 
@@ -182,6 +192,7 @@ export function AdminDashboard() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onBack={handleBack}
+        showBackButton={activeTab !== 'overview' || tabHistory.length > 0}
         headerAction={
           activeTab !== 'pos' ? (
             <button

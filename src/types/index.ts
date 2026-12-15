@@ -98,6 +98,16 @@ export interface Invoice {
   date: string; // YYYY-MM-DD
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
+  customerGstin?: string;
+  customerAddress?: string;
+  placeOfSupply?: string;
+  poNumber?: string;
+  dueDate?: string;
+  paymentTerms?: string;
+  discountAmount?: number;
+  shippingCharges?: number;
+  invoiceNotes?: string;
   applyGst: boolean;
   taxMode: TaxMode;
   items: BillItem[];
