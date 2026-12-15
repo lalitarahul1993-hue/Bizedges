@@ -5,6 +5,10 @@ import { LandingPage } from './pages/LandingPage';
 import { SuperAdminDashboard } from './pages/SuperAdminDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { StaffDashboard } from './pages/StaffDashboard';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { TermsConditionsPage } from './pages/TermsConditionsPage';
+import { RefundPolicyPage } from './pages/RefundPolicyPage';
+import { ContactUsPage } from './pages/ContactUsPage';
 import { PrintHost } from './components/PrintHost';
 import { ToastContainer } from './components/ToastContainer';
 import type { UserRole } from './types';
@@ -31,6 +35,10 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms-and-conditions" element={<TermsConditionsPage />} />
+          <Route path="/refund-policy" element={<RefundPolicyPage />} />
+          <Route path="/contact-us" element={<ContactUsPage />} />
           <Route
             path="/super-admin"
             element={

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Briefcase,
@@ -303,15 +304,15 @@ export function LandingPage() {
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
                 <button
                   type="button"
-                  onClick={() => openModal('trial', 'growth', 'Kirana & General Store')}
+                  onClick={() => openModal('trial', 'free_trial', 'Kirana & General Store')}
                   className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-bold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-all shadow-[0_12px_32px_-8px_rgba(56,189,248,0.65)] whitespace-nowrap"
                 >
-                  Create Your Account
+                  Start Free for 1 Week
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => openModal('trial', 'pro', 'Company, SME & Factory')}
+                  onClick={() => openModal('trial', 'free_trial', 'Company, SME & Factory')}
                   className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-sky-200 bg-sky-950/60 border border-sky-400/35 hover:border-sky-300 hover:bg-sky-900/50 rounded-lg transition-all whitespace-nowrap"
                 >
                   <Factory className="w-4 h-4 text-sky-400" />
@@ -725,15 +726,25 @@ export function LandingPage() {
       {/* Subscription Pricing Section (Exact ₹1,499 / ₹1,799 / ₹1,999 plans) */}
       <section id="pricing" className="py-16 lg:py-24 border-b border-sky-400/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mb-12">
-            <p className="text-sm font-medium text-sky-400 mb-2">Transparent INR Plans</p>
-            <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight">
-              Simple Monthly Pricing for Shops &amp; Enterprises
-            </h2>
-            <p className="text-slate-300 mt-3 text-base">
-              Pick the staff capacity that fits your business today and upgrade anytime. Every plan
-              unlocks instant onboarding with zero hidden fees.
-            </p>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
+            <div className="max-w-2xl">
+              <p className="text-sm font-medium text-sky-400 mb-2">Transparent INR Plans</p>
+              <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight">
+                Simple Monthly Pricing for Shops &amp; Enterprises
+              </h2>
+              <p className="text-slate-300 mt-3 text-base">
+                Start with a <strong className="text-sky-300">Free for 1 Week</strong> trial or
+                pick the staff capacity that fits your business today and upgrade anytime.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openModal('trial', 'free_trial', 'Kirana & General Store')}
+              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-sky-200 bg-sky-950/70 border border-sky-400/40 hover:border-sky-300 hover:bg-sky-900/60 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+            >
+              Try Free for 1 Week (₹0)
+              <ArrowRight className="w-4 h-4 text-sky-400" />
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
@@ -810,8 +821,8 @@ export function LandingPage() {
       {/* Quiet Obsidian Footer */}
       <footer className="bg-[#02050C] text-slate-300 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-sky-400/15">
-            <div className="md:col-span-2">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-sky-400/15">
+            <div className="md:col-span-5">
               <BrandLogo variant="dark" size="sm" />
               <p className="text-sm text-slate-400 mt-3 max-w-md leading-relaxed">
                 Royal BizEdge — Smart GST billing, B2B CRM, automatic stock &amp; vendor purchase
@@ -820,8 +831,8 @@ export function LandingPage() {
               </p>
             </div>
 
-            <div>
-              <div className="text-sm font-semibold text-white mb-3">Quick Links</div>
+            <div className="md:col-span-2">
+              <div className="text-sm font-semibold text-white mb-3">Platform</div>
               <ul className="space-y-2 text-sm text-slate-400">
                 <li>
                   <a href="#enterprise" className="hover:text-sky-300 transition-colors">
@@ -850,12 +861,38 @@ export function LandingPage() {
               </ul>
             </div>
 
-            <div>
+            <div className="md:col-span-2">
+              <div className="text-sm font-semibold text-white mb-3">Legal &amp; Policies</div>
+              <ul className="space-y-2 text-sm text-slate-400">
+                <li>
+                  <Link to="/privacy-policy" className="hover:text-sky-300 transition-colors">
+                    Privacy Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/terms-and-conditions" className="hover:text-sky-300 transition-colors">
+                    Terms &amp; Conditions
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/refund-policy" className="hover:text-sky-300 transition-colors">
+                    Refund Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/contact-us" className="hover:text-sky-300 transition-colors">
+                    Contact Us
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-3">
               <div className="text-sm font-semibold text-white mb-3">Client Support</div>
               <ul className="space-y-2 text-sm text-slate-400">
                 <li>support@royalbizedge.in</li>
                 <li className="tabular-nums">+91 731 408 2910</li>
-                <li>Indore · Bengaluru, India</li>
+                <li>Vijay Nagar, Indore · India</li>
                 <li className="inline-flex items-center gap-1 text-xs text-sky-400 pt-1">
                   <IndianRupee className="w-3.5 h-3.5" />
                   100% GST Ready Enterprise Software

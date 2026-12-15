@@ -18,7 +18,7 @@ import {
 import type { BusinessCategory, PlanId } from '../types';
 import { useApp } from '../context/AppContext';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
-import { daysUntilDate, formatDateIN, formatINR } from '../utils/formatters';
+import { daysUntilDate, formatDateIN, formatINR, isShopTrialExpired } from '../utils/formatters';
 
 const CATEGORIES: BusinessCategory[] = [
   'Kirana & General Store',
@@ -37,6 +37,7 @@ export function SuperAdminDashboard() {
     addShop,
     updateShopPlan,
     extendShopExpiry,
+    expireShopTrialNow,
     toggleShopStatus,
     openShopAsOwner,
   } = useApp();
@@ -108,6 +109,7 @@ export function SuperAdminDashboard() {
 
   const planBreakdown = useMemo(() => {
     const counts: Record<PlanId, { count: number; mrr: number }> = {
+      free_trial: { count: 0, mrr: 0 },
       basic: { count: 0, mrr: 0 },
       growth: { count: 0, mrr: 0 },
       pro: { count: 0, mrr: 0 },
@@ -325,14 +327,15 @@ export function SuperAdminDashboard() {
               <p className="text-xs text-slate-500 mt-0.5">Active revenue contribution by tier</p>
 
               <div className="mt-5 space-y-4">
-                {(['pro', 'growth', 'basic'] as PlanId[]).map((pid) => {
+                {(['pro', 'growth', 'basic', 'free_trial'] as PlanId[]).map((pid) => {
                   const data = planBreakdown[pid];
                   const share = metrics.totalShops > 0 ? Math.round((data.count / metrics.totalShops) * 100) : 0;
+                  const label = pid === 'free_trial' ? '1-Week Free Trial' : `${pid} Plan`;
                   return (
                     <div key={pid}>
                       <div className="flex items-center justify-between text-xs mb-1.5 tabular-nums">
                         <span className="font-semibold text-slate-800 capitalize">
-                          {pid} Plan · {data.count} {data.count === 1 ? 'shop' : 'shops'}
+                          {label} · {data.count} {data.count === 1 ? 'shop' : 'shops'}
                         </span>
                         <span className="font-mono text-slate-700">{formatINR(data.mrr)}/mo</span>
                       </div>
@@ -343,7 +346,9 @@ export function SuperAdminDashboard() {
                               ? 'bg-indigo-700'
                               : pid === 'growth'
                                 ? 'bg-emerald-600'
-                                : 'bg-slate-400'
+                                : pid === 'basic'
+                                  ? 'bg-sky-500'
+                                  : 'bg-amber-400'
                           }`}
                           style={{ width: `${share}%` }}
                         />
@@ -450,6 +455,7 @@ export function SuperAdminDashboard() {
                   filteredShops.map((shop) => {
                     const daysLeft = daysUntilDate(shop.expiryDate);
                     const isExpiringSoon = daysLeft <= 7;
+                    const trialPaused = isShopTrialExpired(shop);
                     return (
                       <tr key={shop.id} className="hover:bg-slate-50/60 transition-colors">
                         <td className="py-3.5 px-4">
@@ -471,6 +477,7 @@ export function SuperAdminDashboard() {
                             onChange={(e) => updateShopPlan(shop.id, e.target.value as PlanId)}
                             className="text-xs font-medium border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
                           >
+                            <option value="free_trial">Free for 1 Week (₹0)</option>
                             <option value="basic">Basic (₹1,499 · 10 Staff)</option>
                             <option value="growth">Growth (₹1,799 · 20 Staff)</option>
                             <option value="pro">Pro (₹1,999 · Unlimited)</option>
@@ -480,31 +487,51 @@ export function SuperAdminDashboard() {
                           <div className="font-medium text-slate-800">{formatDateIN(shop.expiryDate)}</div>
                           <div
                             className={`text-[11px] ${
-                              daysLeft < 0
+                              trialPaused || daysLeft < 0
                                 ? 'text-rose-600 font-medium'
                                 : isExpiringSoon
                                   ? 'text-amber-600 font-medium'
                                   : 'text-slate-400'
                             }`}
                           >
-                            {daysLeft < 0
-                              ? `Expired ${Math.abs(daysLeft)}d ago`
-                              : daysLeft === 0
-                                ? 'Expires today'
-                                : `${daysLeft} days left`}
+                            {trialPaused
+                              ? 'Trial ended · Paused'
+                              : daysLeft < 0
+                                ? `Expired ${Math.abs(daysLeft)}d ago`
+                                : daysLeft === 0
+                                  ? 'Expires today'
+                                  : `${daysLeft} days left`}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs whitespace-nowrap">
                           <span
                             className={`font-semibold ${
-                              shop.status === 'active' ? 'text-emerald-700' : 'text-rose-700'
+                              trialPaused
+                                ? 'text-amber-700'
+                                : shop.status === 'active'
+                                  ? 'text-emerald-700'
+                                  : 'text-rose-700'
                             }`}
                           >
-                            {shop.status === 'active' ? 'Active' : 'Suspended'}
+                            {trialPaused
+                              ? 'Trial Paused'
+                              : shop.status === 'active'
+                                ? 'Active'
+                                : 'Suspended'}
                           </span>
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
+                            {shop.plan === 'free_trial' && !trialPaused && (
+                              <button
+                                type="button"
+                                onClick={() => expireShopTrialNow(shop.id)}
+                                title="End 1-week free trial now and auto-pause service"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-md transition-colors"
+                              >
+                                End Trial
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => extendShopExpiry(shop.id, 30)}
@@ -653,6 +680,7 @@ export function SuperAdminDashboard() {
                     onChange={(e) => setPlan(e.target.value as PlanId)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
+                    <option value="free_trial">Free for 1 Week — ₹0 (7-Day Trial)</option>
                     <option value="basic">Basic — ₹1,499/mo (10 Staff)</option>
                     <option value="growth">Growth — ₹1,799/mo (20 Staff)</option>
                     <option value="pro">Pro — ₹1,999/mo (Unlimited Staff)</option>

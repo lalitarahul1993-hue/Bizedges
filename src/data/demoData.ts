@@ -50,7 +50,15 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
 ];
 
 export const PLAN_FEES: Record<PlanId, number> = {
+  free_trial: 0,
   basic: 1499,
   growth: 1799,
   pro: 1999,
+};
+
+export const PLAN_LABELS: Record<PlanId, string> = {
+  free_trial: 'Free for 1 Week',
+  basic: 'Basic',
+  growth: 'Growth',
+  pro: 'Pro',
 };

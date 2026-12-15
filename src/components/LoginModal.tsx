@@ -460,12 +460,29 @@ export function LoginModal({
                     onChange={(e) => setPlan(e.target.value as PlanId)}
                     className="w-full px-3 py-2 text-sm text-black bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   >
-                    <option value="basic" className="text-black bg-white">Basic — ₹1,499/month (10 Staff)</option>
-                    <option value="growth" className="text-black bg-white">Growth — ₹1,799/month (20 Staff)</option>
-                    <option value="pro" className="text-black bg-white">Pro — ₹1,999/month (Unlimited Staff)</option>
+                    <option value="free_trial" className="text-black bg-white">
+                      Free for 1 Week — ₹0 (7-Day Free Trial)
+                    </option>
+                    <option value="basic" className="text-black bg-white">
+                      Basic — ₹1,499/month (10 Staff)
+                    </option>
+                    <option value="growth" className="text-black bg-white">
+                      Growth — ₹1,799/month (20 Staff)
+                    </option>
+                    <option value="pro" className="text-black bg-white">
+                      Pro — ₹1,999/month (Unlimited Staff)
+                    </option>
                   </select>
                 </div>
               </div>
+
+              {plan === 'free_trial' && (
+                <div className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3.5 py-2.5">
+                  <strong>1-Week Free Trial:</strong> Enjoy full access for 7 days from today with
+                  a live expiry reminder in your dashboard. Once the 7 days end, services pause
+                  automatically until you activate a Basic, Growth, or Pro plan.
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>

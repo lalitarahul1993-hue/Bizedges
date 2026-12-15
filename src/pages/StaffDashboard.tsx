@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
@@ -30,6 +31,7 @@ import {
   formatDateIN,
   formatINR,
   formatTime12h,
+  isShopTrialExpired,
   todayISODate,
 } from '../utils/formatters';
 
@@ -318,6 +320,7 @@ export function StaffDashboard() {
 
   const isCheckedIn = Boolean(todayRecord?.checkIn);
   const isCheckedOut = Boolean(todayRecord?.checkOut);
+  const parentTrialPaused = isShopTrialExpired(currentShop, now.getTime());
 
   return (
     <>
@@ -331,6 +334,23 @@ export function StaffDashboard() {
         onBack={handleBack}
         showBackButton={activeTab !== 'attendance' || tabHistory.length > 0}
       >
+        {parentTrialPaused ? (
+          <div className="max-w-xl mx-auto mt-8 bg-white border border-rose-200 rounded-2xl p-8 text-center shadow-sm">
+            <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h2 className="font-display font-bold text-xl text-slate-900">
+              Organization Service Paused
+            </h2>
+            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+              The 1-week free trial for <strong>{currentShop.name}</strong> ended on{' '}
+              <strong>{formatDateIN(currentShop.expiryDate)}</strong>. Staff attendance, billing,
+              and stock services are temporarily paused until the shop/company owner activates a
+              Royal BizEdge subscription plan.
+            </p>
+          </div>
+        ) : (
+        <>
         {/* 1. ATTENDANCE (LIVE PHOTO & GPS LOCATION — STRICTLY MANUAL) */}
         {activeTab === 'attendance' && (
           <div className="space-y-6 max-w-3xl">
@@ -1002,6 +1022,8 @@ export function StaffDashboard() {
               </button>
             </form>
           </div>
+        )}
+        </>
         )}
       </DashboardShell>
 

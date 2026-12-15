@@ -1,6 +1,6 @@
 export type UserRole = 'super_admin' | 'admin' | 'staff';
 
-export type PlanId = 'basic' | 'growth' | 'pro';
+export type PlanId = 'free_trial' | 'basic' | 'growth' | 'pro';
 
 export type BusinessCategory =
   | 'Kirana & General Store'
@@ -52,6 +52,7 @@ export interface Shop {
   status: ShopStatus;
   createdAt: string; // YYYY-MM-DD
   expiryDate: string; // YYYY-MM-DD
+  trialEndsAt?: string; // ISO timestamp for exact 7-day free trial expiry
   gstin: string;
   address: string;
   logoDataUrl?: string;

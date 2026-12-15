@@ -163,10 +163,12 @@ interface AppContextValue {
   openShopAsOwner: (shopId: string) => void;
   logout: () => void;
 
-  // Super Admin actions
+  // Super Admin & Subscription actions
   addShop: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
   updateShopPlan: (shopId: string, plan: PlanId) => void;
+  activatePaidPlan: (shopId: string, plan: Exclude<PlanId, 'free_trial'>) => void;
   extendShopExpiry: (shopId: string, extraDays: number) => void;
+  expireShopTrialNow: (shopId: string) => void;
   toggleShopStatus: (shopId: string) => void;
 
   // Shop Profile
@@ -352,6 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const isFreeTrial = input.plan === 'free_trial';
     const newShop: Shop = {
       id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: input.name.trim(),
@@ -364,13 +367,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       monthlyFee: PLAN_FEES[input.plan],
       status: 'active',
       createdAt: todayISODate(),
-      expiryDate: offsetISODate(30),
+      expiryDate: isFreeTrial ? offsetISODate(7) : offsetISODate(30),
+      trialEndsAt: isFreeTrial
+        ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+        : undefined,
       gstin: (input.gstin || '').trim().toUpperCase(),
       address: input.address.trim() || 'Main Market Road, India',
       invoiceFooter: `Thank you for shopping at ${input.name.trim()}. Visit again!`,
     };
     setState((prev) => ({ ...prev, shops: [newShop, ...prev.shops] }));
-    pushToast(`Onboarded ${newShop.name} on ${newShop.plan.toUpperCase()} plan`, 'success');
+    pushToast(
+      isFreeTrial
+        ? `Onboarded ${newShop.name} on 1-Week Free Trial (expires ${newShop.expiryDate})`
+        : `Onboarded ${newShop.name} on ${newShop.plan.toUpperCase()} plan`,
+      'success'
+    );
     return { ok: true, shop: newShop };
   };
 
@@ -391,6 +402,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const isFreeTrial = input.plan === 'free_trial';
     const newShop: Shop = {
       id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: input.name.trim(),
@@ -403,7 +415,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       monthlyFee: PLAN_FEES[input.plan],
       status: 'active',
       createdAt: todayISODate(),
-      expiryDate: offsetISODate(30),
+      expiryDate: isFreeTrial ? offsetISODate(7) : offsetISODate(30),
+      trialEndsAt: isFreeTrial
+        ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+        : undefined,
       gstin: (input.gstin || '').trim().toUpperCase(),
       address: input.address.trim() || 'Main Market Road, India',
       invoiceFooter: `Thank you for shopping at ${input.name.trim()}. Visit again!`,
@@ -422,7 +437,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       shops: [newShop, ...prev.shops],
       session,
     }));
-    pushToast(`Welcome to Royal BizEdge, ${newShop.name}! Full services unlocked.`, 'success');
+    pushToast(
+      isFreeTrial
+        ? `Welcome to Royal BizEdge, ${newShop.name}! Your 1-Week Free Trial is active until ${newShop.expiryDate}.`
+        : `Welcome to Royal BizEdge, ${newShop.name}! Full services unlocked.`,
+      'success'
+    );
     return { ok: true, shop: newShop };
   };
 
@@ -517,13 +537,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateShopPlan = (shopId: string, plan: PlanId) => {
+    const isFreeTrial = plan === 'free_trial';
+    setState((prev) => ({
+      ...prev,
+      shops: prev.shops.map((s) => {
+        if (s.id !== shopId) return s;
+        if (isFreeTrial) {
+          return {
+            ...s,
+            plan,
+            monthlyFee: 0,
+            expiryDate: offsetISODate(7),
+            trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+            status: 'active',
+          };
+        }
+        return {
+          ...s,
+          plan,
+          monthlyFee: PLAN_FEES[plan],
+          expiryDate: s.plan === 'free_trial' ? offsetISODate(30) : s.expiryDate,
+          trialEndsAt: undefined,
+          status: 'active',
+        };
+      }),
+    }));
+    pushToast(
+      isFreeTrial
+        ? 'Updated account to 1-Week Free Trial'
+        : `Activated ${plan.charAt(0).toUpperCase() + plan.slice(1)} Plan — services active`,
+      'success'
+    );
+  };
+
+  const activatePaidPlan = (shopId: string, plan: Exclude<PlanId, 'free_trial'>) => {
     setState((prev) => ({
       ...prev,
       shops: prev.shops.map((s) =>
-        s.id === shopId ? { ...s, plan, monthlyFee: PLAN_FEES[plan] } : s
+        s.id === shopId
+          ? {
+              ...s,
+              plan,
+              monthlyFee: PLAN_FEES[plan],
+              expiryDate: offsetISODate(30),
+              trialEndsAt: undefined,
+              status: 'active',
+            }
+          : s
       ),
     }));
-    pushToast(`Updated subscription plan to ${plan.charAt(0).toUpperCase() + plan.slice(1)}`, 'success');
+    pushToast(
+      `${plan.charAt(0).toUpperCase() + plan.slice(1)} Plan activated! All Royal BizEdge services are now live.`,
+      'success'
+    );
   };
 
   const extendShopExpiry = (shopId: string, extraDays: number) => {
@@ -541,10 +607,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const y = baseDate.getFullYear();
         const m = String(baseDate.getMonth() + 1).padStart(2, '0');
         const d = String(baseDate.getDate()).padStart(2, '0');
-        return { ...s, expiryDate: `${y}-${m}-${d}`, status: 'active' as ShopStatus };
+        return {
+          ...s,
+          expiryDate: `${y}-${m}-${d}`,
+          trialEndsAt:
+            s.plan === 'free_trial'
+              ? new Date(baseDate.getTime() + 24 * 60 * 60 * 1000 - 1000).toISOString()
+              : undefined,
+          status: 'active' as ShopStatus,
+        };
       }),
     }));
     pushToast(`Extended subscription validity by ${extraDays} days`, 'success');
+  };
+
+  const expireShopTrialNow = (shopId: string) => {
+    setState((prev) => ({
+      ...prev,
+      shops: prev.shops.map((s) =>
+        s.id === shopId && s.plan === 'free_trial'
+          ? {
+              ...s,
+              expiryDate: offsetISODate(-1),
+              trialEndsAt: new Date(Date.now() - 60_000).toISOString(),
+            }
+          : s
+      ),
+    }));
+    pushToast('1-Week Free Trial marked expired — client service automatically paused', 'warning');
   };
 
   const toggleShopStatus = (shopId: string) => {
@@ -1174,7 +1264,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         addShop,
         updateShopPlan,
+        activatePaidPlan,
         extendShopExpiry,
+        expireShopTrialNow,
         toggleShopStatus,
         updateShopProfile,
         addProduct,

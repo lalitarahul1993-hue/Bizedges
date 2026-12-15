@@ -109,6 +109,62 @@ export function daysUntilDate(isoDate: string): number {
   return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+export function isShopTrialExpired(shop: Shop, nowMs = Date.now()): boolean {
+  if (shop.plan !== 'free_trial') return false;
+  if (shop.trialEndsAt) {
+    const endMs = new Date(shop.trialEndsAt).getTime();
+    if (!Number.isNaN(endMs)) {
+      return nowMs >= endMs;
+    }
+  }
+  return daysUntilDate(shop.expiryDate) <= 0;
+}
+
+export function getTrialCountdown(shop: Shop, nowMs = Date.now()): {
+  isTrial: boolean;
+  isExpired: boolean;
+  daysLeft: number;
+  hoursLeft: number;
+  expiresDateLabel: string;
+} {
+  if (shop.plan !== 'free_trial') {
+    return {
+      isTrial: false,
+      isExpired: false,
+      daysLeft: 0,
+      hoursLeft: 0,
+      expiresDateLabel: formatDateIN(shop.expiryDate),
+    };
+  }
+
+  const endMs = shop.trialEndsAt
+    ? new Date(shop.trialEndsAt).getTime()
+    : new Date(shop.expiryDate + 'T23:59:59').getTime();
+  const diffMs = endMs - nowMs;
+
+  if (diffMs <= 0) {
+    return {
+      isTrial: true,
+      isExpired: true,
+      daysLeft: 0,
+      hoursLeft: 0,
+      expiresDateLabel: formatDateIN(shop.expiryDate),
+    };
+  }
+
+  const totalHours = Math.ceil(diffMs / (1000 * 60 * 60));
+  const daysLeft = Math.floor(totalHours / 24);
+  const hoursLeft = totalHours % 24;
+
+  return {
+    isTrial: true,
+    isExpired: false,
+    daysLeft,
+    hoursLeft,
+    expiresDateLabel: formatDateIN(shop.expiryDate),
+  };
+}
+
 const ONES = [
   '',
   'One',

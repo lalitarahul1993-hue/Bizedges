@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
@@ -13,8 +13,15 @@ import {
 } from 'lucide-react';
 import type { Invoice } from '../types';
 import { useApp } from '../context/AppContext';
+import { PLAN_LABELS } from '../data/demoData';
+import { isShopTrialExpired } from '../utils/formatters';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { InvoiceModal } from '../components/InvoiceModal';
+import {
+  PlanActivationModal,
+  TrialNotificationBanner,
+  TrialPausedGate,
+} from '../components/TrialStatusGate';
 import { AdminOverview } from './admin/AdminOverview';
 import { AdminInventory } from './admin/AdminInventory';
 import { AdminPOS } from './admin/AdminPOS';
@@ -47,11 +54,14 @@ export function AdminDashboard() {
     vendors,
     purchaseOrders,
     workOrders,
+    activatePaidPlan,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [tabHistory, setTabHistory] = useState<AdminTab[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [prefillCustomer, setPrefillCustomer] = useState<{
     name: string;
     phone: string;
@@ -60,8 +70,14 @@ export function AdminDashboard() {
     address?: string;
   } | null>(null);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const shop = activeShop;
   const isEnterprise = shop?.category === 'Company, SME & Factory';
+  const trialExpired = shop ? isShopTrialExpired(shop, nowMs) : false;
 
   const handleSelectTab = (next: string) => {
     const nextTab = next as AdminTab;
@@ -187,14 +203,14 @@ export function AdminDashboard() {
       <DashboardShell
         roleLabel={isEnterprise ? 'Enterprise & Factory Suite' : 'Shop Owner Dashboard'}
         workspaceName={shop.name}
-        workspaceSubtext={`${shop.category} · ${shop.plan.toUpperCase()} Plan`}
+        workspaceSubtext={`${shop.category} · ${PLAN_LABELS[shop.plan]}`}
         navItems={navItems}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onBack={handleBack}
         showBackButton={activeTab !== 'overview' || tabHistory.length > 0}
         headerAction={
-          activeTab !== 'pos' ? (
+          !trialExpired && activeTab !== 'pos' ? (
             <button
               type="button"
               onClick={() => handleSelectTab('pos')}
@@ -206,73 +222,96 @@ export function AdminDashboard() {
           ) : undefined
         }
       >
-        {activeTab === 'overview' && (
-          <AdminOverview
-            products={shopProducts}
-            invoices={shopInvoices}
-            staff={shopStaff}
-            attendance={shopAttendance}
-            onNavigateTab={handleSelectTab}
-            onViewInvoice={setPreviewInvoice}
-          />
-        )}
-
-        {activeTab === 'crm' && (
-          <AdminCRM
+        {trialExpired ? (
+          <TrialPausedGate
             shop={shop}
-            leads={shopCrmLeads}
-            staff={shopStaff}
-            onCreateBillForClient={handleCreateBillForClient}
+            onActivatePlan={(nextPlan) => activatePaidPlan(shop.id, nextPlan)}
           />
-        )}
+        ) : (
+          <>
+            <TrialNotificationBanner
+              shop={shop}
+              nowMs={nowMs}
+              onUpgradeClick={() => setUpgradeModalOpen(true)}
+            />
 
-        {activeTab === 'pos' && (
-          <AdminPOS
-            shop={shop}
-            products={shopProducts}
-            crmLeads={shopCrmLeads}
-            prefillCustomer={prefillCustomer}
-            onClearPrefill={() => setPrefillCustomer(null)}
-            createdByName={shop.ownerName}
-            createdByRole="admin"
-            onInvoiceCreated={(inv) => setPreviewInvoice(inv)}
-          />
-        )}
+            {activeTab === 'overview' && (
+              <AdminOverview
+                products={shopProducts}
+                invoices={shopInvoices}
+                staff={shopStaff}
+                attendance={shopAttendance}
+                onNavigateTab={handleSelectTab}
+                onViewInvoice={setPreviewInvoice}
+              />
+            )}
 
-        {activeTab === 'inventory' && (
-          <AdminInventory shopId={shop.id} products={shopProducts} />
-        )}
+            {activeTab === 'crm' && (
+              <AdminCRM
+                shop={shop}
+                leads={shopCrmLeads}
+                staff={shopStaff}
+                onCreateBillForClient={handleCreateBillForClient}
+              />
+            )}
 
-        {activeTab === 'enterprise' && (
-          <AdminEnterpriseOps
-            shop={shop}
-            products={shopProducts}
-            staff={shopStaff}
-            vendors={shopVendors}
-            purchaseOrders={shopPurchaseOrders}
-            workOrders={shopWorkOrders}
-          />
-        )}
+            {activeTab === 'pos' && (
+              <AdminPOS
+                shop={shop}
+                products={shopProducts}
+                crmLeads={shopCrmLeads}
+                prefillCustomer={prefillCustomer}
+                onClearPrefill={() => setPrefillCustomer(null)}
+                createdByName={shop.ownerName}
+                createdByRole="admin"
+                onInvoiceCreated={(inv) => setPreviewInvoice(inv)}
+              />
+            )}
 
-        {activeTab === 'sales' && (
-          <AdminSalesLog
-            shop={shop}
-            invoices={shopInvoices}
-            onViewInvoice={setPreviewInvoice}
-          />
-        )}
+            {activeTab === 'inventory' && (
+              <AdminInventory shopId={shop.id} products={shopProducts} />
+            )}
 
-        {activeTab === 'staff' && (
-          <AdminStaff
-            shop={shop}
-            staff={shopStaff}
-            attendance={shopAttendance}
-            salarySlips={shopSalarySlips}
-          />
-        )}
+            {activeTab === 'enterprise' && (
+              <AdminEnterpriseOps
+                shop={shop}
+                products={shopProducts}
+                staff={shopStaff}
+                vendors={shopVendors}
+                purchaseOrders={shopPurchaseOrders}
+                workOrders={shopWorkOrders}
+              />
+            )}
 
-        {activeTab === 'profile' && <AdminCompanyProfile shop={shop} />}
+            {activeTab === 'sales' && (
+              <AdminSalesLog
+                shop={shop}
+                invoices={shopInvoices}
+                onViewInvoice={setPreviewInvoice}
+              />
+            )}
+
+            {activeTab === 'staff' && (
+              <AdminStaff
+                shop={shop}
+                staff={shopStaff}
+                attendance={shopAttendance}
+                salarySlips={shopSalarySlips}
+              />
+            )}
+
+            {activeTab === 'profile' && <AdminCompanyProfile shop={shop} />}
+          </>
+        )}
       </DashboardShell>
+
+      {upgradeModalOpen && (
+        <PlanActivationModal
+          shop={shop}
+          onActivatePlan={(nextPlan) => activatePaidPlan(shop.id, nextPlan)}
+          onClose={() => setUpgradeModalOpen(false)}
+        />
+      )}
 
       {previewInvoice && (
         <InvoiceModal
