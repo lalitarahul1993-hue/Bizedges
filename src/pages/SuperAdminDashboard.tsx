@@ -480,8 +480,8 @@ export function SuperAdminDashboard() {
                             className="text-xs font-medium border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
                           >
                             <option value="free_trial">Free for 1 Week (₹0)</option>
-                            <option value="basic">Basic (₹1,499 · 10 Staff)</option>
-                            <option value="growth">Growth (₹1,799 · 20 Staff)</option>
+                            <option value="basic">Basic (₹1,499 · 25 Staff)</option>
+                            <option value="growth">Growth (₹1,799 · 40 Staff)</option>
                             <option value="pro">Pro (₹1,999 · Unlimited)</option>
                           </select>
                         </td>
@@ -683,8 +683,8 @@ export function SuperAdminDashboard() {
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="free_trial">Free for 1 Week — ₹0 (7-Day Trial)</option>
-                    <option value="basic">Basic — ₹1,499/mo (10 Staff)</option>
-                    <option value="growth">Growth — ₹1,799/mo (20 Staff)</option>
+                    <option value="basic">Basic — ₹1,499/mo (25 Staff)</option>
+                    <option value="growth">Growth — ₹1,799/mo (40 Staff)</option>
                     <option value="pro">Pro — ₹1,999/mo (Unlimited Staff)</option>
                   </select>
                 </div>

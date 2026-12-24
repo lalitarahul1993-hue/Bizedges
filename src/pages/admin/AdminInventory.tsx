@@ -26,12 +26,12 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   name: '',
-  category: 'General',
+  category: '',
   purchasePrice: '',
   sellingPrice: '',
   stock: '',
   unit: 'pcs',
-  lowStockThreshold: '10',
+  lowStockThreshold: '',
   hsnCode: '',
   gstRate: 5,
 };
@@ -102,7 +102,8 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
       sellingPrice: Math.max(0, Number(form.sellingPrice) || 0),
       stock: Math.max(0, Number(form.stock) || 0),
       unit: form.unit,
-      lowStockThreshold: Math.max(0, Number(form.lowStockThreshold) || 0),
+      lowStockThreshold:
+        form.lowStockThreshold.trim() === '' ? 10 : Math.max(0, Number(form.lowStockThreshold) || 0),
       hsnCode: form.hsnCode.trim() || '0000',
       gstRate: form.gstRate,
     };
@@ -324,7 +325,6 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Aashirvaad Chakki Atta (5 kg)"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   required
                 />
@@ -336,7 +336,6 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                   type="text"
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  placeholder="e.g. Staples & Flour / Raw Materials"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                 />
               </div>
@@ -418,7 +417,6 @@ export function AdminInventory({ shopId, products }: AdminInventoryProps) {
                     type="text"
                     value={form.hsnCode}
                     onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
-                    placeholder="e.g. 1101"
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   />
                 </div>

@@ -270,12 +270,9 @@ export function LoginModal({
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <div className="pt-2 text-[11px] text-slate-600 space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <div className="font-semibold text-slate-800">Platform Super Admin Access</div>
-                <div className="font-mono text-slate-900">superadmin@royalbizedge.in / super123</div>
-                <div className="text-slate-500 pt-1">
-                  New shop owners: switch to <strong>New Client Sign Up</strong> above to onboard your shop and unlock all services immediately.
-                </div>
+              <div className="pt-1 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                New business owners: switch to <strong>New Client Sign Up</strong> above to onboard
+                your business and unlock all services immediately.
               </div>
             </form>
           )}
@@ -512,10 +509,10 @@ export function LoginModal({
                       Free for 1 Week — ₹0 (7-Day Free Trial)
                     </option>
                     <option value="basic" className="text-black bg-white">
-                      Basic — ₹1,499/month (10 Staff)
+                      Basic — ₹1,499/month (25 Staff)
                     </option>
                     <option value="growth" className="text-black bg-white">
-                      Growth — ₹1,799/month (20 Staff)
+                      Growth — ₹1,799/month (40 Staff)
                     </option>
                     <option value="pro" className="text-black bg-white">
                       Pro — ₹1,999/month (Unlimited Staff)

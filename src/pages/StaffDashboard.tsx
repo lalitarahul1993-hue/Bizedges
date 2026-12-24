@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Briefcase,
   Camera,
   Clock,
   Eye,
@@ -27,6 +28,7 @@ import { useApp } from '../context/AppContext';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { InvoiceModal } from '../components/InvoiceModal';
 import { LiveAttendanceCaptureModal } from '../components/LiveAttendanceCaptureModal';
+import { StaffCRM } from './staff/StaffCRM';
 import {
   formatDateIN,
   formatINR,
@@ -35,7 +37,7 @@ import {
   todayISODate,
 } from '../utils/formatters';
 
-type StaffTab = 'attendance' | 'sales_stock' | 'salary' | 'profile';
+type StaffTab = 'attendance' | 'sales_stock' | 'crm' | 'salary' | 'profile';
 
 const UNITS: ProductUnit[] = ['pcs', 'kg', 'litre', 'pack', 'box', 'metre'];
 
@@ -46,6 +48,7 @@ export function StaffDashboard() {
     products,
     attendance,
     salarySlips,
+    crmLeads,
     activeShop,
     activeStaff,
     staffCheckIn,
@@ -78,8 +81,8 @@ export function StaffDashboard() {
 
   // Add New Stock Item Form (Strictly no purchase price or valuation)
   const [itemName, setItemName] = useState('');
-  const [itemCategory, setItemCategory] = useState('General');
-  const [itemQty, setItemQty] = useState('10');
+  const [itemCategory, setItemCategory] = useState('');
+  const [itemQty, setItemQty] = useState('');
   const [itemUnit, setItemUnit] = useState<ProductUnit>('pcs');
   const [itemPrice, setItemPrice] = useState('');
 
@@ -160,6 +163,23 @@ export function StaffDashboard() {
         p.category.toLowerCase().includes(q)
     );
   }, [shopProducts, searchItem]);
+
+  const shopCrmLeads = useMemo(
+    () => (currentShop ? crmLeads.filter((l) => l.shopId === currentShop.id) : []),
+    [crmLeads, currentShop]
+  );
+
+  const myDueFollowUpsCount = useMemo(() => {
+    if (!currentStaff) return 0;
+    return shopCrmLeads.filter(
+      (l) =>
+        l.assignedStaffId === currentStaff.id &&
+        l.stage !== 'won' &&
+        l.stage !== 'lost' &&
+        l.nextFollowUpDate &&
+        l.nextFollowUpDate <= today
+    ).length;
+  }, [shopCrmLeads, currentStaff, today]);
 
   if (!currentStaff || !currentShop) {
     return (
@@ -273,7 +293,8 @@ export function StaffDashboard() {
       gstRate: 5,
     });
     setItemName('');
-    setItemQty('10');
+    setItemCategory('');
+    setItemQty('');
     setItemPrice('');
   };
 
@@ -301,6 +322,13 @@ export function StaffDashboard() {
   const navItems: NavItem[] = [
     { id: 'attendance', label: 'Attendance', shortLabel: 'Check-In', icon: Clock },
     { id: 'sales_stock', label: 'Sales & Add Items', shortLabel: 'Sales', icon: ShoppingBag },
+    {
+      id: 'crm',
+      label: 'CRM & Follow-Ups',
+      shortLabel: 'CRM',
+      icon: Briefcase,
+      badgeCount: myDueFollowUpsCount,
+    },
     { id: 'salary', label: 'My Salary Slips', shortLabel: 'Salary', icon: FileSpreadsheet },
     { id: 'profile', label: 'Profile Settings', shortLabel: 'Profile', icon: User },
   ];
@@ -779,7 +807,6 @@ export function StaffDashboard() {
                       type="text"
                       value={itemName}
                       onChange={(e) => setItemName(e.target.value)}
-                      placeholder="e.g. Britannia Good Day Pack"
                       className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
                       required
                     />
@@ -791,7 +818,6 @@ export function StaffDashboard() {
                         type="text"
                         value={itemCategory}
                         onChange={(e) => setItemCategory(e.target.value)}
-                        placeholder="e.g. Snacks & Biscuits"
                         className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
                       />
                     </div>
@@ -805,7 +831,6 @@ export function StaffDashboard() {
                         min="1"
                         value={itemPrice}
                         onChange={(e) => setItemPrice(e.target.value)}
-                        placeholder="45"
                         className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg"
                         required
                       />
@@ -852,6 +877,21 @@ export function StaffDashboard() {
               </div>
             )}
           </div>
+        )}
+
+        {/* CRM & FOLLOW-UPS FOR STAFF */}
+        {activeTab === 'crm' && (
+          <StaffCRM
+            shop={currentShop}
+            staff={currentStaff}
+            leads={shopCrmLeads}
+            onCreateBillForClient={(client) => {
+              setCustomerName(client.name);
+              setCustomerPhone(client.phone);
+              setSalesSubTab('record_sale');
+              handleSelectTab('sales_stock');
+            }}
+          />
         )}
 
         {/* 3. MY SALARY SLIPS */}

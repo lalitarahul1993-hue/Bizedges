@@ -293,15 +293,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const cleanId = identifier.trim().toLowerCase();
     const cleanPass = password.trim();
 
-    if (
-      (cleanId === 'superadmin@royalbizedge.in' || cleanId === 'superadmin@bizedge.in') &&
-      cleanPass === 'super123'
-    ) {
+    if (cleanId === 'lalitarahul1993@gmail.com' && cleanPass === 'Rahul0909#') {
       const session: AuthSession = {
         role: 'super_admin',
         userId: 'super-admin-1',
         name: 'Platform Super Admin',
-        emailOrId: 'superadmin@royalbizedge.in',
+        emailOrId: 'lalitarahul1993@gmail.com',
       };
       setState((prev) => ({ ...prev, session }));
       pushToast('Signed in to Royal BizEdge Super Admin Console', 'info');

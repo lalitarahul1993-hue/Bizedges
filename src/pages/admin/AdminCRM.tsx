@@ -77,6 +77,7 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
 
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'all' | CrmStage>('all');
+  const [staffFilter, setStaffFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<LeadFormState>(EMPTY_FORM);
@@ -104,10 +105,81 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
     };
   }, [leads, today]);
 
+  const teamStats = useMemo(() => {
+    const buildRow = (id: string, name: string, roleLabel: string, memberLeads: CrmLead[]) => {
+      const open = memberLeads.filter((l) => l.stage !== 'won' && l.stage !== 'lost');
+      const won = memberLeads.filter((l) => l.stage === 'won');
+      const lost = memberLeads.filter((l) => l.stage === 'lost');
+      const overdue = open.filter(
+        (l) => l.nextFollowUpDate && l.nextFollowUpDate <= today
+      ).length;
+      const notesLogged = leads.reduce(
+        (sum, l) =>
+          sum +
+          l.activities.filter((a) => a.author.trim().toLowerCase() === name.trim().toLowerCase())
+            .length,
+        0
+      );
+      return {
+        id,
+        name,
+        roleLabel,
+        assignedCount: memberLeads.length,
+        openCount: open.length,
+        wonCount: won.length,
+        lostCount: lost.length,
+        overdueCount: overdue,
+        notesLogged,
+        pipelineValue: open.reduce((s, l) => s + l.dealValue, 0),
+        wonValue: won.reduce((s, l) => s + l.dealValue, 0),
+      };
+    };
+
+    const rows = [
+      buildRow(
+        'owner',
+        shop.ownerName,
+        'Owner / Admin',
+        leads.filter((l) => !l.assignedStaffId)
+      ),
+      ...staff.map((st) =>
+        buildRow(
+          st.id,
+          st.name,
+          st.roleTitle,
+          leads.filter((l) => l.assignedStaffId === st.id)
+        )
+      ),
+    ];
+    return rows;
+  }, [leads, staff, shop.ownerName, today]);
+
+  const recentTeamActivities = useMemo(() => {
+    return leads
+      .flatMap((l) =>
+        l.activities.map((a, idx) => ({
+          id: a.id,
+          leadId: l.id,
+          companyName: l.companyName,
+          contactName: l.contactName,
+          author: a.author,
+          date: a.date,
+          text: a.text,
+          order: idx,
+        }))
+      )
+      .sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order)
+      .slice(0, 15);
+  }, [leads]);
+
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter((l) => {
       if (stageFilter !== 'all' && l.stage !== stageFilter) return false;
+      if (staffFilter === 'owner' && l.assignedStaffId) return false;
+      if (staffFilter !== 'all' && staffFilter !== 'owner' && l.assignedStaffId !== staffFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         l.companyName.toLowerCase().includes(q) ||
@@ -117,7 +189,7 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
         l.gstin.toLowerCase().includes(q)
       );
     });
-  }, [leads, search, stageFilter]);
+  }, [leads, search, stageFilter, staffFilter]);
 
   const activityLead = useMemo(
     () => (activityLeadId ? leads.find((l) => l.id === activityLeadId) || null : null),
@@ -267,9 +339,24 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search company, contact, city..."
-                className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg w-56 focus:outline-none focus:border-sky-600"
+                className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg w-52 focus:outline-none focus:border-sky-600"
               />
             </div>
+
+            <select
+              aria-label="Filter leads by team member"
+              value={staffFilter}
+              onChange={(e) => setStaffFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:border-indigo-600"
+            >
+              <option value="all">All Team Members</option>
+              <option value="owner">Owner ({shop.ownerName})</option>
+              {staff.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.name}
+                </option>
+              ))}
+            </select>
 
             <button
               type="button"
@@ -485,6 +572,125 @@ export function AdminCRM({ shop, leads, staff, onCreateBillForClient }: AdminCRM
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Team CRM Performance & Activity Visibility (Owner View) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Team CRM Performance
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Live breakdown of leads, won deals, overdue follow-ups &amp; notes by team member
+              </p>
+            </div>
+            <Users className="w-4 h-4 text-indigo-700 shrink-0" />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-500">
+                  <th className="py-2.5 px-4 font-medium">Team Member</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Leads</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Open</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Won</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Lost</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Due</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">Notes</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Pipeline / Won</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs tabular-nums">
+                {teamStats.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => setStaffFilter(staffFilter === row.id ? 'all' : row.id)}
+                    className={`cursor-pointer transition-colors hover:bg-slate-50 ${
+                      staffFilter === row.id ? 'bg-indigo-50/60' : ''
+                    }`}
+                  >
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900">{row.name}</div>
+                      <div className="text-[11px] text-slate-500">{row.roleLabel}</div>
+                    </td>
+                    <td className="py-3 px-2.5 text-right font-semibold text-slate-900">
+                      {row.assignedCount}
+                    </td>
+                    <td className="py-3 px-2.5 text-right text-sky-700 font-medium">
+                      {row.openCount}
+                    </td>
+                    <td className="py-3 px-2.5 text-right text-emerald-700 font-semibold">
+                      {row.wonCount}
+                    </td>
+                    <td className="py-3 px-2.5 text-right text-rose-600">{row.lostCount}</td>
+                    <td
+                      className={`py-3 px-2.5 text-right font-semibold ${
+                        row.overdueCount > 0 ? 'text-amber-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {row.overdueCount}
+                    </td>
+                    <td className="py-3 px-2.5 text-right font-medium text-indigo-700">
+                      {row.notesLogged}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="font-mono font-semibold text-slate-900">
+                        {formatINR(row.pipelineValue)}
+                      </div>
+                      <div className="font-mono text-[10px] text-emerald-700">
+                        Won {formatINR(row.wonValue)}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Recent Team Activity Feed
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Every follow-up note logged by staff &amp; owner
+              </p>
+            </div>
+            <MessageSquarePlus className="w-4 h-4 text-sky-600 shrink-0" />
+          </div>
+          <div className="p-4 max-h-80 overflow-y-auto space-y-2.5">
+            {recentTeamActivities.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-400">
+                No follow-up notes logged by your team yet.
+              </p>
+            ) : (
+              recentTeamActivities.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => setActivityLeadId(act.leadId)}
+                  className="w-full text-left p-3 rounded-lg bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-indigo-700 truncate">{act.author}</span>
+                    <span className="font-mono text-slate-500 shrink-0">
+                      {formatDateIN(act.date)}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-900 mt-0.5 truncate">
+                    {act.companyName}
+                    <span className="font-normal text-slate-500"> · {act.contactName}</span>
+                  </div>
+                  <p className="text-xs text-slate-700 mt-1 leading-relaxed">{act.text}</p>
+                </button>
+              ))
+            )}
+          </div>
         </div>
       </div>
 

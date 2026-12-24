@@ -507,7 +507,7 @@ export function LandingPage() {
                 ₹1,499/mo
               </div>
               <div className="text-xs text-slate-400 mt-1">
-                Starts with 10 staff seats · scales to Unlimited
+                Starts with 25 staff seats · scales to Unlimited
               </div>
             </div>
           </div>
