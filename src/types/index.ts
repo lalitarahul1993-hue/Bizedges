@@ -1,3 +1,11 @@
+import type {
+  CaRetainerInvoice,
+  CaWorkspaceData,
+  ClinicPrescription,
+  ClinicReceipt,
+  ClinicWorkspaceData,
+} from './modes';
+
 export type UserRole = 'super_admin' | 'admin' | 'staff';
 
 export type PlanId = 'free_trial' | 'basic' | 'growth' | 'pro';
@@ -7,7 +15,9 @@ export type BusinessCategory =
   | 'Clothing & Garments'
   | 'Stationery & Books'
   | 'Electronics & Hardware'
-  | 'Company, SME & Factory';
+  | 'Company, SME & Factory'
+  | 'CA & Tax Consultant'
+  | 'Doctor & Clinic';
 
 export type ShopStatus = 'active' | 'suspended';
 
@@ -302,6 +312,22 @@ export type PrintJob =
       slip: SalarySlip;
       shop: Shop;
       staff: StaffMember;
+    }
+  | {
+      type: 'ca_invoice';
+      invoice: CaRetainerInvoice;
+      firm: CaWorkspaceData['firmProfile'];
+    }
+  | {
+      type: 'clinic_rx';
+      prescription: ClinicPrescription;
+      clinic: ClinicWorkspaceData['clinicProfile'];
+      paperSize: 'a4' | 'a5';
+    }
+  | {
+      type: 'clinic_receipt';
+      receipt: ClinicReceipt;
+      clinic: ClinicWorkspaceData['clinicProfile'];
     }
   | null;
 

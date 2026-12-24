@@ -393,6 +393,410 @@ export function PrintHost() {
     );
   }
 
+  if (printJob.type === 'ca_invoice') {
+    const { invoice, firm } = printJob;
+    return (
+      <div className="print-only-root bg-white text-slate-900 p-6 print-a4">
+        <div className="border border-slate-300 rounded-lg overflow-hidden">
+          <div className="bg-slate-900 text-white px-6 py-5 border-b-4 border-amber-400 flex items-start justify-between gap-4">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-300">
+                Chartered Accountants · Tax Invoice
+              </div>
+              <h1 className="text-xl font-bold mt-1">{firm.firmName}</h1>
+              <p className="text-xs text-slate-200 mt-1">{firm.address}</p>
+              <p className="text-xs text-slate-200 mt-0.5">
+                Partner: {firm.partnerName} · FRN: {firm.frn}
+                {firm.gstin ? ` · GSTIN: ${firm.gstin}` : ''}
+              </p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Ph: +91 {firm.phone} · {firm.email}
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="font-mono text-base font-bold text-amber-300">
+                {invoice.invoiceNumber}
+              </div>
+              <div className="text-xs text-slate-200 mt-1">Date: {formatDateIN(invoice.date)}</div>
+              <div className="text-xs text-slate-200">Due: {formatDateIN(invoice.dueDate)}</div>
+              <div
+                className={`inline-block mt-2 px-2 py-0.5 rounded text-[11px] font-bold ${
+                  invoice.paymentStatus === 'Paid'
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-amber-400 text-slate-900'
+                }`}
+              >
+                {invoice.paymentStatus.toUpperCase()}
+              </div>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-5 text-xs">
+            <div className="bg-slate-50 border border-slate-200 rounded-md p-4 flex justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700 mb-1">
+                  Bill To (Client)
+                </div>
+                <div className="font-bold text-sm text-slate-900">{invoice.clientName}</div>
+                <div className="text-slate-600 mt-0.5">Phone: +91 {invoice.clientPhone}</div>
+                {invoice.clientPan && (
+                  <div className="font-mono text-slate-700 mt-0.5">PAN: {invoice.clientPan}</div>
+                )}
+                {invoice.clientGstin && (
+                  <div className="font-mono text-slate-700">GSTIN: {invoice.clientGstin}</div>
+                )}
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Payment Details (UPI)
+                </div>
+                <div className="font-mono font-semibold text-slate-900">{invoice.upiId || firm.upiId}</div>
+                {invoice.paidDate && (
+                  <div className="text-emerald-700 font-medium mt-1">
+                    Paid on: {formatDateIN(invoice.paidDate)}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <table className="w-full border-collapse border border-slate-300 tabular-nums">
+              <thead>
+                <tr className="bg-slate-900 text-white">
+                  <th className="border border-slate-700 px-3 py-2 text-left w-10">#</th>
+                  <th className="border border-slate-700 px-3 py-2 text-left">
+                    Professional Service Description
+                  </th>
+                  <th className="border border-slate-700 px-3 py-2 text-left">SAC Code</th>
+                  <th className="border border-slate-700 px-3 py-2 text-right">Taxable Value</th>
+                  <th className="border border-slate-700 px-3 py-2 text-right">GST %</th>
+                  <th className="border border-slate-700 px-3 py-2 text-right">Total (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="border border-slate-300 px-3 py-3">1</td>
+                  <td className="border border-slate-300 px-3 py-3 font-medium">
+                    {invoice.serviceDescription}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-3 font-mono">{invoice.sacCode}</td>
+                  <td className="border border-slate-300 px-3 py-3 text-right">
+                    {formatINR(invoice.taxableAmount, true)}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-3 text-right">
+                    {invoice.gstRate}%
+                  </td>
+                  <td className="border border-slate-300 px-3 py-3 text-right font-semibold">
+                    {formatINR(invoice.totalAmount, true)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div className="grid grid-cols-12 gap-5 items-start">
+              <div className="col-span-7 bg-slate-50 border border-slate-200 rounded-md p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Amount in Words
+                </div>
+                <div className="font-semibold text-slate-900 mt-1">
+                  {amountToIndianWords(invoice.totalAmount)}
+                </div>
+              </div>
+              <div className="col-span-5 border border-slate-300 rounded-md overflow-hidden tabular-nums">
+                <div className="p-3 space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Taxable Fees</span>
+                    <span>{formatINR(invoice.taxableAmount, true)}</span>
+                  </div>
+                  {invoice.taxMode === 'cgst_sgst' && invoice.gstRate > 0 && (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">CGST (9%)</span>
+                        <span>{formatINR(invoice.cgst, true)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">SGST (9%)</span>
+                        <span>{formatINR(invoice.sgst, true)}</span>
+                      </div>
+                    </>
+                  )}
+                  {invoice.taxMode === 'igst' && invoice.gstRate > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">IGST (18%)</span>
+                      <span>{formatINR(invoice.igst, true)}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="bg-slate-900 text-white px-3 py-2.5 flex justify-between font-bold text-sm">
+                  <span>Total Payable</span>
+                  <span>{formatINR(invoice.totalAmount, true)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-end pt-10 text-xs text-slate-600">
+              <div>Subject to jurisdiction of local courts. Computer-generated invoice.</div>
+              <div className="text-right">
+                <div className="h-8" />
+                <div className="border-t border-slate-400 pt-1 font-semibold text-slate-900">
+                  For {firm.firmName} · Authorized Signatory
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (printJob.type === 'clinic_rx') {
+    const { prescription, clinic, paperSize } = printJob;
+    return (
+      <div
+        className={`print-only-root bg-white text-slate-900 p-5 ${
+          paperSize === 'a5' ? 'print-a5' : 'print-a4'
+        }`}
+      >
+        <div className="border border-slate-300 rounded-lg overflow-hidden">
+          {/* Clinic Letterhead */}
+          <div className="bg-slate-900 text-white px-5 py-4 border-b-4 border-emerald-500 flex items-start justify-between gap-4">
+            <div>
+              <h1 className="text-lg font-bold text-white">{clinic.clinicName}</h1>
+              <div className="text-sm font-semibold text-emerald-300 mt-0.5">
+                {clinic.doctorName}
+              </div>
+              <div className="text-[11px] text-slate-200">{clinic.qualifications}</div>
+              <div className="text-[10px] text-slate-300 font-mono mt-0.5">
+                Reg No: {clinic.regNo}
+              </div>
+            </div>
+            <div className="text-right text-[11px] text-slate-200 max-w-[210px]">
+              <div>{clinic.address}</div>
+              <div className="font-mono mt-0.5">Ph: +91 {clinic.phone}</div>
+              <div className="text-emerald-200 mt-0.5">{clinic.timings}</div>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4 text-xs">
+            {/* Patient Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-md p-3">
+              <div>
+                <div className="text-[10px] text-slate-500 uppercase">Patient</div>
+                <div className="font-bold text-slate-900">{prescription.patientName}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500 uppercase">Age / Gender</div>
+                <div className="font-semibold">
+                  {prescription.patientAge} Y / {prescription.patientGender}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500 uppercase">Rx No.</div>
+                <div className="font-mono font-semibold">{prescription.rxNumber}</div>
+              </div>
+              <div className="sm:text-right">
+                <div className="text-[10px] text-slate-500 uppercase">Date</div>
+                <div className="font-semibold">{formatDateIN(prescription.date)}</div>
+              </div>
+            </div>
+
+            {/* Vitals Row */}
+            <div className="flex flex-wrap gap-4 text-[11px] border-b border-slate-200 pb-2.5">
+              <span>
+                <strong>BP:</strong> {prescription.vitals.bp || '—'}
+              </span>
+              <span>
+                <strong>Pulse:</strong> {prescription.vitals.pulse || '—'}
+              </span>
+              <span>
+                <strong>Temp:</strong> {prescription.vitals.temp || '—'}
+              </span>
+              <span>
+                <strong>Weight:</strong> {prescription.vitals.weight || '—'}
+              </span>
+            </div>
+
+            {/* Complaints & Diagnosis */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase text-slate-500">
+                  Chief Complaints
+                </div>
+                <div className="text-slate-900 mt-0.5">{prescription.chiefComplaints || '—'}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-bold uppercase text-emerald-700">Diagnosis</div>
+                <div className="font-semibold text-slate-900 mt-0.5">
+                  {prescription.diagnosis || '—'}
+                </div>
+              </div>
+            </div>
+
+            {/* Rx Table */}
+            <div>
+              <div className="text-xl font-serif font-bold text-slate-900 mb-1.5">℞</div>
+              <table className="w-full border-collapse border border-slate-300 text-[11px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800">
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left w-7">#</th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left">Medicine</th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left">Dosage</th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left">Timing</th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-left">Duration</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {prescription.medicines.map((m, idx) => (
+                    <tr key={m.id}>
+                      <td className="border border-slate-300 px-2.5 py-2">{idx + 1}</td>
+                      <td className="border border-slate-300 px-2.5 py-2 font-semibold">
+                        {m.name}
+                        {m.instructions && (
+                          <div className="text-[10px] font-normal text-slate-500">
+                            {m.instructions}
+                          </div>
+                        )}
+                      </td>
+                      <td className="border border-slate-300 px-2.5 py-2 font-mono">{m.dosage}</td>
+                      <td className="border border-slate-300 px-2.5 py-2">{m.timing}</td>
+                      <td className="border border-slate-300 px-2.5 py-2">{m.duration}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Advice & Follow-up */}
+            {prescription.advice && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-md p-3">
+                <div className="text-[10px] font-bold uppercase text-emerald-800">
+                  Advice / Instructions
+                </div>
+                <div className="text-slate-800 mt-0.5">{prescription.advice}</div>
+              </div>
+            )}
+
+            <div className="flex justify-between items-end pt-6 border-t border-slate-200">
+              <div>
+                {prescription.nextFollowUpDate && (
+                  <div className="text-xs font-semibold text-slate-900">
+                    Next Follow-up: {formatDateIN(prescription.nextFollowUpDate)}
+                  </div>
+                )}
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Bring this prescription on your next visit.
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="h-8" />
+                <div className="border-t border-slate-400 pt-1 font-semibold text-slate-900">
+                  {clinic.doctorName}
+                </div>
+                <div className="text-[10px] text-slate-500">{clinic.regNo}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (printJob.type === 'clinic_receipt') {
+    const { receipt, clinic } = printJob;
+    return (
+      <div className="print-only-root bg-white text-slate-900 p-5 print-a5">
+        <div className="border border-slate-300 rounded-lg overflow-hidden">
+          <div className="bg-slate-900 text-white px-5 py-4 border-b-4 border-emerald-500 flex justify-between items-start gap-3">
+            <div>
+              <h1 className="text-base font-bold">{clinic.clinicName}</h1>
+              <div className="text-[11px] text-slate-200">{clinic.doctorName}</div>
+              <div className="text-[10px] text-slate-300">{clinic.address}</div>
+              <div className="text-[10px] text-slate-300 font-mono">Ph: +91 {clinic.phone}</div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                OPD / Pharmacy Receipt
+              </div>
+              <div className="font-mono font-bold text-sm mt-0.5">{receipt.receiptNumber}</div>
+              <div className="text-[11px] text-slate-200">{formatDateIN(receipt.date)}</div>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4 text-xs">
+            <div className="flex justify-between bg-slate-50 border border-slate-200 rounded-md p-3">
+              <div>
+                <div className="text-[10px] uppercase text-slate-500">Patient Name</div>
+                <div className="font-bold text-slate-900">{receipt.patientName}</div>
+                <div className="text-slate-600">+91 {receipt.patientPhone}</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] uppercase text-slate-500">Payment Mode</div>
+                <div className="font-bold text-emerald-700">{receipt.paymentMode}</div>
+                {receipt.rxNumber && (
+                  <div className="font-mono text-[10px] text-slate-600 mt-0.5">
+                    Ref: {receipt.rxNumber}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <table className="w-full border-collapse border border-slate-300 tabular-nums">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="border border-slate-300 px-3 py-2 text-left">Particulars</th>
+                  <th className="border border-slate-300 px-3 py-2 text-right">Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="border border-slate-300 px-3 py-2">Consultation Fee</td>
+                  <td className="border border-slate-300 px-3 py-2 text-right">
+                    {formatINR(receipt.consultationFee, true)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-3 py-2">Pharmacy / Medicines</td>
+                  <td className="border border-slate-300 px-3 py-2 text-right">
+                    {formatINR(receipt.pharmacyCharges, true)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="border border-slate-300 px-3 py-2">Lab / Diagnostic Charges</td>
+                  <td className="border border-slate-300 px-3 py-2 text-right">
+                    {formatINR(receipt.labCharges, true)}
+                  </td>
+                </tr>
+                {receipt.discount > 0 && (
+                  <tr className="text-emerald-700">
+                    <td className="border border-slate-300 px-3 py-2">Discount</td>
+                    <td className="border border-slate-300 px-3 py-2 text-right">
+                      - {formatINR(receipt.discount, true)}
+                    </td>
+                  </tr>
+                )}
+                <tr className="bg-slate-900 text-white font-bold">
+                  <td className="border border-slate-700 px-3 py-2.5">Total Paid</td>
+                  <td className="border border-slate-700 px-3 py-2.5 text-right">
+                    {formatINR(receipt.totalAmount, true)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {receipt.itemsNote && (
+              <div className="text-[11px] text-slate-600">
+                <strong>Note:</strong> {receipt.itemsNote}
+              </div>
+            )}
+
+            <div className="text-center text-[10px] text-slate-500 pt-2 border-t border-slate-200">
+              Get well soon · Powered by Royal BizEdge
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Salary Slip Print View (with Late Penalty & Hourly Overtime Breakdown)
   const { slip, shop, staff } = printJob;
   return (

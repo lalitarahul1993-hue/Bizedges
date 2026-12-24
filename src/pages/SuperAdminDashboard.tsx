@@ -26,6 +26,8 @@ const CATEGORIES: BusinessCategory[] = [
   'Stationery & Books',
   'Electronics & Hardware',
   'Company, SME & Factory',
+  'CA & Tax Consultant',
+  'Doctor & Clinic',
 ];
 
 type SuperTab = 'overview' | 'shops' | 'analytics';

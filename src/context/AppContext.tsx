@@ -22,6 +22,13 @@ import type {
   Vendor,
   WorkOrder,
 } from '../types';
+import type {
+  CaRetainerInvoice,
+  CaWorkspaceData,
+  ClinicPrescription,
+  ClinicReceipt,
+  ClinicWorkspaceData,
+} from '../types/modes';
 import { PLAN_FEES } from '../data/demoData';
 import {
   calcHoursBetween,
@@ -240,6 +247,16 @@ interface AppContextValue {
   // Printing & Toasts
   triggerPrintInvoice: (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => void;
   triggerPrintSalarySlip: (slip: SalarySlip, shop: Shop, staffMember: StaffMember) => void;
+  triggerPrintCaInvoice: (invoice: CaRetainerInvoice, firm: CaWorkspaceData['firmProfile']) => void;
+  triggerPrintClinicRx: (
+    prescription: ClinicPrescription,
+    clinic: ClinicWorkspaceData['clinicProfile'],
+    paperSize?: 'a4' | 'a5'
+  ) => void;
+  triggerPrintClinicReceipt: (
+    receipt: ClinicReceipt,
+    clinic: ClinicWorkspaceData['clinicProfile']
+  ) => void;
   clearPrintJob: () => void;
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
@@ -1227,6 +1244,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPrintJob({ type: 'salary_slip', slip, shop, staff: staffMember });
   };
 
+  const triggerPrintCaInvoice = (
+    invoice: CaRetainerInvoice,
+    firm: CaWorkspaceData['firmProfile']
+  ) => {
+    setPrintJob({ type: 'ca_invoice', invoice, firm });
+  };
+
+  const triggerPrintClinicRx = (
+    prescription: ClinicPrescription,
+    clinic: ClinicWorkspaceData['clinicProfile'],
+    paperSize: 'a4' | 'a5' = 'a4'
+  ) => {
+    setPrintJob({ type: 'clinic_rx', prescription, clinic, paperSize });
+  };
+
+  const triggerPrintClinicReceipt = (
+    receipt: ClinicReceipt,
+    clinic: ClinicWorkspaceData['clinicProfile']
+  ) => {
+    setPrintJob({ type: 'clinic_receipt', receipt, clinic });
+  };
+
   const clearPrintJob = () => setPrintJob(null);
 
   const activeShop = state.session?.shopId
@@ -1296,6 +1335,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteWorkOrder,
         triggerPrintInvoice,
         triggerPrintSalarySlip,
+        triggerPrintCaInvoice,
+        triggerPrintClinicRx,
+        triggerPrintClinicReceipt,
         clearPrintJob,
         pushToast,
         dismissToast,

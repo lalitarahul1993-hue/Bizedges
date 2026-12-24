@@ -10,7 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import type { BusinessCategory, PlanId } from '../types';
+import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
+import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { BrandLogo } from './BrandLogo';
 
 interface LoginModalProps {
@@ -26,7 +28,15 @@ const CATEGORIES: BusinessCategory[] = [
   'Stationery & Books',
   'Electronics & Hardware',
   'Company, SME & Factory',
+  'CA & Tax Consultant',
+  'Doctor & Clinic',
 ];
+
+function categoryToMode(category: BusinessCategory): WorkspaceMode {
+  if (category === 'CA & Tax Consultant') return 'ca_tax';
+  if (category === 'Doctor & Clinic') return 'doctor_clinic';
+  return 'retail_factory';
+}
 
 export function LoginModal({
   initialTab = 'trial',
@@ -36,6 +46,7 @@ export function LoginModal({
 }: LoginModalProps) {
   const navigate = useNavigate();
   const { loginWithCredentials, registerShopAndLogin, recoverPassword } = useApp();
+  const { setMode } = useWorkspaceMode();
 
   const [tab, setTab] = useState<'login' | 'trial' | 'recover'>(initialTab);
   const [identifier, setIdentifier] = useState('');
@@ -63,6 +74,8 @@ export function LoginModal({
   const [showRecoverPassword, setShowRecoverPassword] = useState(false);
 
   const isEnterprise = category === 'Company, SME & Factory';
+  const isCa = category === 'CA & Tax Consultant';
+  const isClinic = category === 'Doctor & Clinic';
 
   const routeByRole = (role: 'super_admin' | 'admin' | 'staff') => {
     onClose();
@@ -102,6 +115,7 @@ export function LoginModal({
       setError(result.error || 'Could not complete onboarding.');
       return;
     }
+    setMode(categoryToMode(category));
     routeByRole('admin');
   };
 
@@ -367,16 +381,32 @@ export function LoginModal({
             <form onSubmit={handleSignupSubmit} className="space-y-4">
               <div
                 className={`flex items-center gap-2 text-xs rounded-lg px-3.5 py-2.5 border ${
-                  isEnterprise
+                  isCa
+                    ? 'text-amber-950 bg-amber-50 border-amber-200'
+                    : isClinic
+                    ? 'text-emerald-950 bg-emerald-50 border-emerald-200'
+                    : isEnterprise
                     ? 'text-sky-950 bg-sky-50 border-sky-200'
                     : 'text-slate-700 bg-indigo-50/70 border-indigo-100'
                 }`}
               >
                 <Building2
-                  className={`w-4 h-4 shrink-0 ${isEnterprise ? 'text-sky-700' : 'text-indigo-700'}`}
+                  className={`w-4 h-4 shrink-0 ${
+                    isCa
+                      ? 'text-amber-700'
+                      : isClinic
+                      ? 'text-emerald-700'
+                      : isEnterprise
+                      ? 'text-sky-700'
+                      : 'text-indigo-700'
+                  }`}
                 />
                 <span>
-                  {isEnterprise
+                  {isCa
+                    ? 'Dedicated CA & Tax Consultant workspace: Client Master, GST/ITR/TDS Tracker, DSC Vault, Retainer Billing & Articleship Payroll.'
+                    : isClinic
+                    ? 'Dedicated Doctor & Clinic workspace: Patient EMR, OPD Token Queue, E-Rx Pad, Pharmacy Stock & OPD Billing.'
+                    : isEnterprise
                     ? 'Special Company, SME & Factory Suite: unlocks B2B CRM, Vendor POs, Factory Work Orders, Billing, Stock, and Shift Payroll immediately.'
                     : 'Onboard your business on Royal BizEdge and get immediate access to POS billing, CRM, stock, live attendance & payroll.'}
                 </span>
@@ -385,14 +415,26 @@ export function LoginModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isEnterprise ? 'Company / Factory Name *' : 'Shop / Business Name *'}
+                    {isCa
+                      ? 'CA Firm / Practice Name *'
+                      : isClinic
+                      ? 'Clinic / Hospital Name *'
+                      : isEnterprise
+                      ? 'Company / Factory Name *'
+                      : 'Shop / Business Name *'}
                   </label>
                   <input
                     type="text"
                     value={shopName}
                     onChange={(e) => setShopName(e.target.value)}
                     placeholder={
-                      isEnterprise ? 'e.g. Apex Precision Industries Pvt Ltd' : 'e.g. Verma General Store'
+                      isCa
+                        ? 'e.g. Deshmukh & Associates CA'
+                        : isClinic
+                        ? 'e.g. Aarogya Care Clinic'
+                        : isEnterprise
+                        ? 'e.g. Apex Precision Industries Pvt Ltd'
+                        : 'e.g. Verma General Store'
                     }
                     className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
@@ -400,13 +442,19 @@ export function LoginModal({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isEnterprise ? 'Director / Owner Name *' : 'Owner Name *'}
+                    {isCa
+                      ? 'Partner / Consultant Name *'
+                      : isClinic
+                      ? 'Doctor / Owner Name *'
+                      : isEnterprise
+                      ? 'Director / Owner Name *'
+                      : 'Owner Name *'}
                   </label>
                   <input
                     type="text"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder="e.g. Amit Verma"
+                    placeholder={isClinic ? 'e.g. Dr. Ananya Kulkarni' : 'e.g. Amit Verma'}
                     className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />

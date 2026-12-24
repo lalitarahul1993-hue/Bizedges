@@ -5,16 +5,25 @@ import {
   Briefcase,
   Building2,
   Check,
+  ClipboardCheck,
   Factory,
+  FilePlus2,
+  GraduationCap,
   IndianRupee,
+  KeyRound,
   Layers,
   Menu,
+  MessageCircle,
   Package,
+  Pill,
   Receipt,
+  ReceiptIndianRupee,
   ShieldCheck,
   Smartphone,
+  Stethoscope,
   Store,
   Truck,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -122,6 +131,84 @@ const ENTERPRISE_MODULES = [
     description:
       'Schedule manufacturing batches across departments, monitor QC progress, and stock finished goods directly into live inventory on completion.',
     icon: Factory,
+  },
+];
+
+const CA_BENEFITS = [
+  {
+    title: 'Client Master & Entity Profiles',
+    description:
+      'Keep every client’s PAN, GSTIN, TAN, Financial Year, entity type (Proprietorship, Pvt Ltd, LLP, Partnership), and monthly retainer fee organized in one searchable directory.',
+    icon: Briefcase,
+  },
+  {
+    title: 'GST, ITR, TDS & ROC Filing Tracker',
+    description:
+      'Assign GST-1, GST-3B, ITR, TDS, Audit, and ROC work to staff or articles. Track status from Documents Pending to Filed with automatic overdue deadline badges.',
+    icon: ClipboardCheck,
+  },
+  {
+    title: '1-Click WhatsApp Document Reminders',
+    description:
+      'Chase pending bank statements, sales registers, or invoices politely in one click with pre-filled WhatsApp reminder messages sent directly to your client.',
+    icon: MessageCircle,
+  },
+  {
+    title: 'Document Vault & 30-Day DSC Alerts',
+    description:
+      'Maintain a per-client document checklist and track Class 2/3 Digital Signature tokens with automatic red alerts for DSCs expiring within 30 days.',
+    icon: KeyRound,
+  },
+  {
+    title: 'GST Retainer Billing (SAC 998222)',
+    description:
+      'Issue printable A4 tax invoices for audit or monthly retainers with automatic CGST+SGST or IGST calculation, UPI details, Paid/Unpaid toggles, and WhatsApp share.',
+    icon: ReceiptIndianRupee,
+  },
+  {
+    title: 'Staff & Articleship Payroll',
+    description:
+      'Record daily attendance (Present, Half-Day, Absent) for tax executives, paid assistants, and article trainees with automatic pro-rata stipend and salary tracking.',
+    icon: GraduationCap,
+  },
+];
+
+const CLINIC_BENEFITS = [
+  {
+    title: 'Live OPD Token & TV Queue Display',
+    description:
+      'Generate sequential tokens for walk-in and booked patients, update status from Waiting to In Consultation, and project a clean fullscreen TV display in your waiting room.',
+    icon: Stethoscope,
+  },
+  {
+    title: 'Fast Digital Prescription (E-Rx) Pad',
+    description:
+      'Record vitals (BP, Pulse, Temp, Weight), complaints, and diagnosis in seconds. Pick common Indian medicine templates with dosage/timing and print clean A4 or A5 letterheads.',
+    icon: FilePlus2,
+  },
+  {
+    title: 'Patient Directory & EMR Timeline',
+    description:
+      'Search patients instantly by mobile number, name, or UHID. View allergies, chronic conditions (BP, Diabetes), and a chronological history of past visits and prescriptions.',
+    icon: UserRound,
+  },
+  {
+    title: 'In-House Pharmacy & 60-Day Expiry Alerts',
+    description:
+      'Manage batch numbers, MRP, purchase rate, and live stock quantities. Automatically highlight medicines expiring within 60 days or running below 10 units.',
+    icon: Pill,
+  },
+  {
+    title: '1-Click Pharmacy Deduct & OPD Billing',
+    description:
+      'Turn any saved E-Rx into an instant OPD + Pharmacy receipt while automatically deducting dispensed medicine quantities from stock. Track Cash, UPI, and Card collections.',
+    icon: ReceiptIndianRupee,
+  },
+  {
+    title: 'WhatsApp E-Rx & Clinic Staff Payroll',
+    description:
+      'Send prescriptions and follow-up dates straight to patients on WhatsApp, and track attendance and monthly salary for receptionists, nurses, and compounders.',
+    icon: MessageCircle,
   },
 ];
 
@@ -282,7 +369,7 @@ export function LandingPage() {
             {/* Left Copy Column */}
             <div className="lg:col-span-6 flex flex-col justify-center">
               <p className="text-sm font-medium text-sky-400 tracking-wide mb-4">
-                Royal BizEdge · Retail Stores · Small &amp; Large Companies · Factories
+                Royal BizEdge · Retail · Companies &amp; Factories · CA &amp; Tax · Doctors &amp; Clinics
               </p>
 
               <h1
@@ -291,7 +378,7 @@ export function LandingPage() {
               >
                 Next-Gen 3D Business Command for{' '}
                 <span className="bg-gradient-to-r from-sky-300 via-sky-400 to-cyan-200 bg-clip-text text-transparent">
-                  Shops, Companies &amp; Factories
+                  Shops, Firms &amp; Clinics
                 </span>
               </h1>
 
@@ -530,6 +617,136 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* DEDICATED PROFESSIONAL SUITES: CA & Tax Consultants + Doctors & Clinics */}
+      <section
+        id="professionals"
+        className="relative py-16 lg:py-24 border-b border-sky-400/15 overflow-hidden"
+        style={{
+          background:
+            'radial-gradient(ellipse 55% 45% at 15% 30%, rgba(245, 158, 11, 0.08) 0%, transparent 65%), radial-gradient(ellipse 55% 45% at 85% 70%, rgba(16, 185, 129, 0.08) 0%, transparent 65%), #030712',
+        }}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+          <div className="max-w-3xl">
+            <p className="text-sm font-medium text-sky-400 mb-2">
+              Dedicated Practice Workspaces · Zero Clutter
+            </p>
+            <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-white tracking-tight leading-tight [text-wrap:balance]">
+              Purpose-Built Software for CA Firms &amp; Medical Clinics
+            </h2>
+            <p className="text-slate-300 mt-3 text-base leading-relaxed">
+              Simply choose <strong className="text-amber-300">CA &amp; Tax Consultant</strong> or{' '}
+              <strong className="text-emerald-300">Doctor &amp; Clinic</strong> during sign-up. Your
+              account automatically opens a dedicated, locked workspace crafted specifically for your
+              daily workflow—no unrelated retail menus or clutter.
+            </p>
+          </div>
+
+          {/* 1. CA & Tax Consultant Benefits Block */}
+          <div className="surface-3d rounded-2xl p-6 sm:p-8 lg:p-10 border-amber-400/25">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 pb-6 border-b border-amber-400/15">
+              <div className="max-w-2xl">
+                <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold uppercase tracking-wider text-amber-300 mb-2">
+                  <Briefcase className="w-4 h-4 text-amber-400" />
+                  Category: CA &amp; Tax Consultant
+                </div>
+                <h3 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+                  Run Your Entire CA &amp; Tax Practice Without Missed Deadlines
+                </h3>
+                <p className="text-sm sm:text-base text-slate-300 mt-2.5 leading-relaxed">
+                  Stop juggling Excel sheets for GST dates, WhatsApp chats for bank statements, and
+                  manual word docs for retainer bills. Manage every client, compliance return, DSC
+                  token expiry, and article trainee stipend from one royal dark dashboard.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openModal('trial', 'free_trial', 'CA & Tax Consultant')}
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+              >
+                Start Free CA Trial
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {CA_BENEFITS.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="rounded-xl bg-[#050C1B]/90 border border-amber-400/15 hover:border-amber-400/40 p-5 transition-colors"
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="font-mono text-xs font-semibold text-amber-400">
+                        0{idx + 1}
+                      </span>
+                      <Icon className="w-5 h-5 text-amber-400" />
+                    </div>
+                    <h4 className="font-display font-bold text-base text-white">{item.title}</h4>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Doctor & Clinic Benefits Block */}
+          <div className="surface-3d rounded-2xl p-6 sm:p-8 lg:p-10 border-emerald-400/25">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 pb-6 border-b border-emerald-400/15">
+              <div className="max-w-2xl">
+                <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold uppercase tracking-wider text-emerald-300 mb-2">
+                  <Stethoscope className="w-4 h-4 text-emerald-400" />
+                  Category: Doctor &amp; Clinic
+                </div>
+                <h3 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+                  Faster Consultations, Organized EMR &amp; Zero Pharmacy Losses
+                </h3>
+                <p className="text-sm sm:text-base text-slate-300 mt-2.5 leading-relaxed">
+                  Give patients a modern clinic experience from the moment they walk in. Manage
+                  live OPD tokens with a TV screen, write printed A4/A5 digital prescriptions in
+                  under 30 seconds, stop medicine expiry losses, and track daily clinic collections
+                  effortlessly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openModal('trial', 'free_trial', 'Doctor & Clinic')}
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+              >
+                Start Free Clinic Trial
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {CLINIC_BENEFITS.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="rounded-xl bg-[#050C1B]/90 border border-emerald-400/15 hover:border-emerald-400/40 p-5 transition-colors"
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="font-mono text-xs font-semibold text-emerald-400">
+                        0{idx + 1}
+                      </span>
+                      <Icon className="w-5 h-5 text-emerald-400" />
+                    </div>
+                    <h4 className="font-display font-bold text-base text-white">{item.title}</h4>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Core Platform Capabilities Bento Grid */}
       <section id="features" className="py-16 lg:py-24 border-b border-sky-400/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -720,6 +937,62 @@ export function LandingPage() {
               </button>
             </div>
           </div>
+          {/* Professional Practice Cards (CA & Tax + Doctor & Clinic) */}
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="surface-3d rounded-2xl p-6 sm:p-7 border-amber-400/30 flex flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-mono font-semibold text-amber-300 mb-1.5">
+                  <Briefcase className="w-4 h-4 text-amber-400" />
+                  CA &amp; Tax Consultant Edition
+                </div>
+                <h3 className="font-display font-extrabold text-xl text-white">
+                  Chartered Accountants, Tax Advisors &amp; GST Practitioners
+                </h3>
+                <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                  Complete client master, GST/ITR/TDS/ROC filing tracker with 1-click WhatsApp
+                  reminders, document vault, 30-day DSC expiry alerts, SAC 998222 retainer billing,
+                  and articleship payroll.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => openModal('trial', 'free_trial', 'CA & Tax Consultant')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Select CA &amp; Tax Consultant
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="surface-3d rounded-2xl p-6 sm:p-7 border-emerald-400/30 flex flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-mono font-semibold text-emerald-300 mb-1.5">
+                  <Stethoscope className="w-4 h-4 text-emerald-400" />
+                  Doctor &amp; Clinic Edition
+                </div>
+                <h3 className="font-display font-extrabold text-xl text-white">
+                  Doctors, Polyclinics, Dental &amp; Family Healthcare Centers
+                </h3>
+                <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+                  Patient EMR timeline, live OPD token queue with TV display, printable A4/A5 E-Rx
+                  pad with WhatsApp sharing, 60-day pharmacy expiry alerts, instant billing, and
+                  clinic staff payroll.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => openModal('trial', 'free_trial', 'Doctor & Clinic')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Select Doctor &amp; Clinic
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -837,6 +1110,11 @@ export function LandingPage() {
                 <li>
                   <a href="#enterprise" className="hover:text-sky-300 transition-colors">
                     Companies &amp; Factories
+                  </a>
+                </li>
+                <li>
+                  <a href="#professionals" className="hover:text-sky-300 transition-colors">
+                    CA &amp; Tax / Clinics
                   </a>
                 </li>
                 <li>
