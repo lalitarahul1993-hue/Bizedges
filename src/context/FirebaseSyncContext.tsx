@@ -3,6 +3,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import {
   auth,
   batchSyncUserRecords,
+  ensureFreshVerifiedToken,
   ensureUserProfileDoc,
   formatFirebaseAuthError,
   loadUserCloudData,
@@ -276,6 +277,14 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         return { hasShop: false };
       }
 
+      const tokenVerified = await ensureFreshVerifiedToken(user);
+      if (!tokenVerified) {
+        setCloudStatus('needs_verification');
+        setCloudError('');
+        initialLoadedUidRef.current = user.uid;
+        return { hasShop: false };
+      }
+
       setCloudStatus('syncing');
       setCloudError('');
       hydratingRef.current = true;
@@ -527,14 +536,26 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       await firebaseUser.reload();
       const refreshed = auth.currentUser;
       if (refreshed && refreshed.emailVerified) {
+        // Force-refresh JWT so Firestore rules see email_verified == true
+        const tokenVerified = await ensureFreshVerifiedToken(refreshed);
+        if (!tokenVerified) {
+          pushToast(
+            'Verification detected, refreshing session... please sign out and sign in once if sync pauses.',
+            'warning'
+          );
+          return;
+        }
         setFirebaseUser(refreshed);
         setCloudStatus('syncing');
+        const { records: existingRecords } = await loadUserCloudData(refreshed.uid);
+        const existingIds = new Set(existingRecords.map((r) => r.docId));
+
         const currentMap = buildLocalRecordMap();
         const upserts: BatchSyncItem[] = Array.from(currentMap.entries()).map(([docId, entry]) => ({
           docId,
           collection: entry.collection,
           data: entry.data,
-          isNew: !syncedSnapshotRef.current.has(docId),
+          isNew: !existingIds.has(docId),
         }));
         await ensureUserProfileDoc(refreshed, mode);
         if (upserts.length > 0) {
@@ -553,7 +574,16 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         pushToast('Email is not verified yet. Please click the link in your inbox first.', 'warning');
       }
     } catch (err) {
-      pushToast(formatFirebaseAuthError(err), 'warning');
+      let msg = formatFirebaseAuthError(err);
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        // keep message
+      }
+      setCloudStatus('error');
+      setCloudError(msg);
+      pushToast(msg, 'warning');
     }
   }, [firebaseUser, buildLocalRecordMap, mode, pushToast]);
 

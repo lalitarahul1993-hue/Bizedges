@@ -22,6 +22,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -192,12 +193,32 @@ export function toSafeDocId(collectionName: CloudRecordCollection, rawId: string
   return cleaned.slice(0, 128);
 }
 
+/**
+ * Ensures the cached JWT ID token reflects `email_verified: true` after a user
+ * verifies their email (reload() alone does NOT refresh the ID token sent to Firestore).
+ */
+export async function ensureFreshVerifiedToken(user: User): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  try {
+    const tokenResult = await user.getIdTokenResult(false);
+    if (tokenResult.claims.email_verified === true) {
+      return true;
+    }
+    const refreshedToken = await user.getIdTokenResult(true);
+    return refreshedToken.claims.email_verified === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureUserProfileDoc(
   user: User,
   workspaceMode: WorkspaceMode,
   displayNameOverride?: string
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  const tokenVerified = await ensureFreshVerifiedToken(user);
+  if (!tokenVerified) return;
+
   const userPath = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const safeEmail = (user.email || '').trim().slice(0, 254);
@@ -223,16 +244,12 @@ export async function ensureUserProfileDoc(
         existing.displayName !== safeName ||
         existing.workspaceMode !== workspaceMode
       ) {
-        await setDoc(
-          ref,
-          {
-            displayName: safeName,
-            email: safeEmail,
-            workspaceMode,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        await updateDoc(ref, {
+          displayName: safeName,
+          email: safeEmail,
+          workspaceMode,
+          updatedAt: serverTimestamp(),
+        });
       }
     }
   } catch (error) {
@@ -304,7 +321,8 @@ export async function batchSyncUserRecords(
   upserts: BatchSyncItem[],
   deletes: string[]
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  const tokenVerified = await ensureFreshVerifiedToken(user);
+  if (!tokenVerified) return;
   if (upserts.length === 0 && deletes.length === 0) return;
 
   const userPath = `users/${user.uid}`;
