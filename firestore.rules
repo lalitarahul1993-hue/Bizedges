@@ -1,0 +1,181 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidWorkspaceMode(mode) {
+      return mode is string && mode in ['retail_factory', 'ca_tax', 'doctor_clinic'];
+    }
+
+    function isAllowedRecordCollection(col) {
+      return col is string && col in [
+        'shops',
+        'products',
+        'invoices',
+        'staff',
+        'attendance',
+        'salarySlips',
+        'crmLeads',
+        'vendors',
+        'purchaseOrders',
+        'workOrders',
+        'caProfile',
+        'caClients',
+        'caTasks',
+        'caDocuments',
+        'caDscRecords',
+        'caInvoices',
+        'caStaff',
+        'clinicProfile',
+        'clinicPatients',
+        'clinicQueue',
+        'clinicMedicines',
+        'clinicPrescriptions',
+        'clinicReceipts',
+        'clinicStaff'
+      ];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.email is string
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && isValidWorkspaceMode(data.workspaceMode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecord(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isAllowedRecordCollection(data.collection)
+        && data.data is map
+        && data.data.size() <= 60
+        && !('ownerPassword' in data.data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Private User Profile & Workspace Root ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().keys().hasAll([
+          'ownerId', 'email', 'displayName', 'workspaceMode', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'email', 'displayName', 'workspaceMode', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'workspaceMode', 'email', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // --- Business Records Subcollection (Master Gate Synced to Parent) ---
+      match /records/{recordId} {
+        allow get: if isValidId(userId)
+          && isValidId(recordId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isOwner(userId)
+          && isValidRecord(incoming())
+          && incoming().keys().hasAll([
+            'ownerId', 'collection', 'data', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'collection', 'data', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isOwner(userId)
+          && isValidRecord(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().collection == existing().collection
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'data', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

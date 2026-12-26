@@ -13,6 +13,7 @@ import type { BusinessCategory, PlanId } from '../types';
 import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceMode } from '../context/WorkspaceModeContext';
+import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { BrandLogo } from './BrandLogo';
 
 interface LoginModalProps {
@@ -45,8 +46,15 @@ export function LoginModal({
   onClose,
 }: LoginModalProps) {
   const navigate = useNavigate();
-  const { loginWithCredentials, registerShopAndLogin, recoverPassword } = useApp();
+  const { loginWithCredentials, registerShopAndLogin, recoverPassword, pushToast } = useApp();
   const { setMode } = useWorkspaceMode();
+  const {
+    firebaseUser,
+    signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
+  } = useFirebaseSync();
 
   const [tab, setTab] = useState<'login' | 'trial' | 'recover'>(initialTab);
   const [identifier, setIdentifier] = useState('');
@@ -54,6 +62,8 @@ export function LoginModal({
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [googlePendingEmail, setGooglePendingEmail] = useState<string | null>(null);
 
   // Real Client Onboarding / Signup state
   const [shopName, setShopName] = useState('');
@@ -84,42 +94,115 @@ export function LoginModal({
     else navigate('/staff');
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleGoogleAuth = async () => {
+    setError('');
+    setSuccessMsg('');
+    setBusy(true);
+    try {
+      const res = await signInWithGoogle();
+      if (!res.ok) {
+        setError(res.error || 'Google Sign-In failed.');
+        return;
+      }
+      if (!res.needsOnboarding) {
+        pushToast('Signed in with Google & synced from Firestore', 'success');
+        routeByRole('admin');
+        return;
+      }
+      // First-time Google user: guide through business category & shop setup
+      setGooglePendingEmail((res.user?.email || '').toLowerCase());
+      if (res.user?.email) setOwnerEmail(res.user.email);
+      if (res.user?.displayName) setOwnerName(res.user.displayName);
+      setTab('trial');
+      setSuccessMsg(
+        `Signed in as ${res.user?.email}. Complete your business details below to finish setup.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
-    const res = loginWithCredentials(identifier, password);
-    if (!res.ok || !res.role) {
-      setError(res.error || 'Could not sign in.');
-      return;
+    setBusy(true);
+    try {
+      // First check Super Admin or local Staff / legacy Owner credentials
+      const localRes = loginWithCredentials(identifier, password);
+      if (localRes.ok && localRes.role) {
+        routeByRole(localRes.role);
+        return;
+      }
+      // Otherwise authenticate Business Owner with Firebase Auth
+      const fbRes = await signInWithEmail(identifier, password);
+      if (!fbRes.ok) {
+        setError(fbRes.error || localRes.error || 'Could not sign in.');
+        return;
+      }
+      if (fbRes.needsOnboarding) {
+        setGooglePendingEmail((fbRes.user?.email || '').toLowerCase());
+        if (fbRes.user?.email) setOwnerEmail(fbRes.user.email);
+        if (fbRes.user?.displayName) setOwnerName(fbRes.user.displayName);
+        setTab('trial');
+        setSuccessMsg('Signed in! Please complete your business profile below.');
+        return;
+      }
+      routeByRole('admin');
+    } finally {
+      setBusy(false);
     }
-    routeByRole(res.role);
   };
 
-  const handleSignupSubmit = (e: React.FormEvent) => {
+  const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
-    const result = registerShopAndLogin({
-      name: shopName,
-      ownerName,
-      ownerEmail,
-      ownerPassword,
-      phone: ownerPhone,
-      category,
-      plan,
-      gstin,
-      address,
-    });
-    if (!result.ok) {
-      setError(result.error || 'Could not complete onboarding.');
-      return;
+    const cleanEmail = ownerEmail.trim().toLowerCase();
+    const isAlreadyAuthedGoogle =
+      Boolean(googlePendingEmail && googlePendingEmail === cleanEmail) ||
+      Boolean(firebaseUser && (firebaseUser.email || '').toLowerCase() === cleanEmail);
+
+    setBusy(true);
+    try {
+      if (!isAlreadyAuthedGoogle) {
+        if (ownerPassword.trim().length < 6) {
+          setError('Please set a password with at least 6 characters.');
+          return;
+        }
+        const fbSignup = await signUpWithEmail(ownerEmail, ownerPassword, ownerName);
+        if (!fbSignup.ok) {
+          setError(fbSignup.error || 'Could not create your Firebase account.');
+          return;
+        }
+      }
+
+      const result = registerShopAndLogin(
+        {
+          name: shopName,
+          ownerName,
+          ownerEmail,
+          ownerPassword: isAlreadyAuthedGoogle ? '' : ownerPassword,
+          phone: ownerPhone,
+          category,
+          plan,
+          gstin,
+          address,
+        },
+        { skipPasswordStorage: true }
+      );
+      if (!result.ok) {
+        setError(result.error || 'Could not complete onboarding.');
+        return;
+      }
+      setMode(categoryToMode(category));
+      routeByRole('admin');
+    } finally {
+      setBusy(false);
     }
-    setMode(categoryToMode(category));
-    routeByRole('admin');
   };
 
-  const handleRecoverSubmit = (e: React.FormEvent) => {
+  const handleRecoverSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
@@ -134,6 +217,26 @@ export function LoginModal({
     setRecoverNewPassword('');
     setTab('login');
     setSuccessMsg('Password reset successfully. Sign in with your new password below.');
+  };
+
+  const handleSendResetEmail = async () => {
+    setError('');
+    setSuccessMsg('');
+    if (!recoverId.trim() || !recoverId.includes('@')) {
+      setError('Enter your registered email address first to send a Firebase reset link.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await sendPasswordReset(recoverId);
+      if (!res.ok) {
+        setError(res.error || 'Could not send reset email.');
+        return;
+      }
+      setSuccessMsg(`Password reset email sent to ${recoverId.trim()}.`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -202,6 +305,24 @@ export function LoginModal({
                 </div>
               )}
 
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleGoogleAuth}
+                className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+              >
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-xs font-bold text-indigo-700">
+                  G
+                </span>
+                Continue with Google
+              </button>
+
+              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                <div className="h-px bg-slate-200 flex-1" />
+                <span>OR</span>
+                <div className="h-px bg-slate-200 flex-1" />
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Owner Email, Staff Login ID, or Super Admin Email
@@ -264,9 +385,10 @@ export function LoginModal({
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold rounded-lg transition-colors"
+                disabled={busy}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
               >
-                Sign In to Royal BizEdge
+                {busy ? 'Signing In...' : 'Sign In to Royal BizEdge'}
                 <ArrowRight className="w-4 h-4" />
               </button>
 
@@ -302,6 +424,16 @@ export function LoginModal({
                   className="w-full px-3.5 py-2.5 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600"
                   required
                 />
+                {recoverId.includes('@') && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSendResetEmail}
+                    className="mt-2 text-xs font-semibold text-indigo-700 hover:text-indigo-800 underline underline-offset-2 disabled:opacity-60"
+                  >
+                    Send Firebase Password Reset Email to {recoverId.trim()}
+                  </button>
+                )}
               </div>
 
               <div>
@@ -376,6 +508,33 @@ export function LoginModal({
 
           {tab === 'trial' && (
             <form onSubmit={handleSignupSubmit} className="space-y-4">
+              {successMsg && (
+                <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
+              {!googlePendingEmail && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleGoogleAuth}
+                    className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+                  >
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-xs font-bold text-indigo-700">
+                      G
+                    </span>
+                    Sign up with Google
+                  </button>
+                  <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                    <div className="h-px bg-slate-200 flex-1" />
+                    <span>OR FILL BUSINESS DETAILS</span>
+                    <div className="h-px bg-slate-200 flex-1" />
+                  </div>
+                </>
+              )}
               <div
                 className={`flex items-center gap-2 text-xs rounded-lg px-3.5 py-2.5 border ${
                   isCa
@@ -542,31 +701,33 @@ export function LoginModal({
                     className="w-full px-3 py-2 text-sm font-mono text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Set Password *</label>
-                  <div className="relative">
-                    <input
-                      type={showSignupPassword ? 'text' : 'password'}
-                      value={ownerPassword}
-                      onChange={(e) => setOwnerPassword(e.target.value)}
-                      placeholder="Min 4 characters"
-                      className="w-full pl-3 pr-10 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowSignupPassword((prev) => !prev)}
-                      aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
-                    >
-                      {showSignupPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
+                {!googlePendingEmail && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Set Password *</label>
+                    <div className="relative">
+                      <input
+                        type={showSignupPassword ? 'text' : 'password'}
+                        value={ownerPassword}
+                        onChange={(e) => setOwnerPassword(e.target.value)}
+                        placeholder="Min 6 characters"
+                        className="w-full pl-3 pr-10 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSignupPassword((prev) => !prev)}
+                        aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
+                      >
+                        {showSignupPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               <div>
@@ -595,9 +756,10 @@ export function LoginModal({
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold rounded-lg transition-colors"
+                disabled={busy}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
               >
-                Complete Onboarding &amp; Open Dashboard
+                {busy ? 'Creating Account...' : 'Complete Onboarding & Open Dashboard'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

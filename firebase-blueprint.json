@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner account profile and active workspace mode stored at users/{userId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user (immutable).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner email address (PII, restricted to owner).",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name.",
+          "maxLength": 120
+        },
+        "workspaceMode": {
+          "type": "string",
+          "description": "Primary business workspace mode.",
+          "enum": ["retail_factory", "ca_tax", "doctor_clinic"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "workspaceMode", "createdAt", "updatedAt"]
+    },
+    "WorkspaceRecord": {
+      "title": "WorkspaceRecord",
+      "description": "Individual business data record (shop, product, invoice, staff, attendance, salary slip, CRM lead, vendor, PO, work order, CA or clinic entity) isolated under users/{userId}/records/{recordId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user (immutable).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collection": {
+          "type": "string",
+          "description": "Logical business collection name.",
+          "enum": [
+            "shops",
+            "products",
+            "invoices",
+            "staff",
+            "attendance",
+            "salarySlips",
+            "crmLeads",
+            "vendors",
+            "purchaseOrders",
+            "workOrders",
+            "caProfile",
+            "caClients",
+            "caTasks",
+            "caDocuments",
+            "caDscRecords",
+            "caInvoices",
+            "caStaff",
+            "clinicProfile",
+            "clinicPatients",
+            "clinicQueue",
+            "clinicMedicines",
+            "clinicPrescriptions",
+            "clinicReceipts",
+            "clinicStaff"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "description": "Native Firestore map containing the business record fields (passwords and base64 images stripped client-side)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was last updated."
+        }
+      },
+      "required": ["ownerId", "collection", "data", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner profile document storing identity and workspace mode."
+    },
+    "/users/{userId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/WorkspaceRecord" },
+      "description": "All business data records for a signed-in user, strictly isolated by UID."
+    }
+  }
+}

@@ -160,7 +160,15 @@ interface AppContextValue {
     identifier: string,
     password: string
   ) => { ok: boolean; error?: string; role?: AuthSession['role'] };
-  registerShopAndLogin: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
+  registerShopAndLogin: (
+    input: AddShopInput,
+    options?: { skipPasswordStorage?: boolean }
+  ) => { ok: boolean; shop?: Shop; error?: string };
+  hydrateCloudState: (
+    payload: Partial<Omit<PersistedState, 'session'>>,
+    sessionOverride?: AuthSession | null
+  ) => void;
+  setActiveSession: (session: AuthSession | null) => void;
   recoverPassword: (
     identifier: string,
     phone: string,
@@ -400,13 +408,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const registerShopAndLogin = (
-    input: AddShopInput
+    input: AddShopInput,
+    options?: { skipPasswordStorage?: boolean }
   ): { ok: boolean; shop?: Shop; error?: string } => {
     const cleanEmail = input.ownerEmail.trim().toLowerCase();
+    const skipPasswordStorage = Boolean(options?.skipPasswordStorage);
     if (!input.name.trim() || !input.ownerName.trim() || !cleanEmail || !input.phone.trim()) {
       return { ok: false, error: 'Please fill in all required shop and owner fields.' };
     }
-    if ((input.ownerPassword || '').trim().length < 4) {
+    if (!skipPasswordStorage && (input.ownerPassword || '').trim().length < 4) {
       return { ok: false, error: 'Please set a password with at least 4 characters.' };
     }
     if (state.shops.some((s) => s.ownerEmail.toLowerCase() === cleanEmail)) {
@@ -422,7 +432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       name: input.name.trim(),
       ownerName: input.ownerName.trim(),
       ownerEmail: cleanEmail,
-      ownerPassword: input.ownerPassword.trim(),
+      ownerPassword: skipPasswordStorage ? '' : input.ownerPassword.trim(),
       phone: input.phone.trim(),
       category: input.category,
       plan: input.plan,
@@ -458,6 +468,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'success'
     );
     return { ok: true, shop: newShop };
+  };
+
+  const hydrateCloudState = (
+    payload: Partial<Omit<PersistedState, 'session'>>,
+    sessionOverride?: AuthSession | null
+  ) => {
+    setState((prev) => {
+      const localShopsById = new Map(prev.shops.map((s) => [s.id, s]));
+      const localStaffById = new Map(prev.staff.map((st) => [st.id, st]));
+      const localAttById = new Map(prev.attendance.map((a) => [a.id, a]));
+
+      const nextShops = payload.shops
+        ? payload.shops.map((s) => {
+            const local = localShopsById.get(s.id);
+            return {
+              ...s,
+              ownerPassword: s.ownerPassword || local?.ownerPassword || '',
+              logoDataUrl: s.logoDataUrl || local?.logoDataUrl,
+              monthlyFee: PLAN_FEES[s.plan] ?? s.monthlyFee,
+            };
+          })
+        : prev.shops;
+
+      const nextStaff = payload.staff
+        ? payload.staff.map((st) => {
+            const local = localStaffById.get(st.id);
+            return {
+              ...st,
+              photoDataUrl: st.photoDataUrl || local?.photoDataUrl,
+            };
+          })
+        : prev.staff;
+
+      const nextAttendance = payload.attendance
+        ? payload.attendance.map((a) => {
+            const local = localAttById.get(a.id);
+            return {
+              ...a,
+              checkInPhoto: a.checkInPhoto || local?.checkInPhoto || '',
+              checkOutPhoto: a.checkOutPhoto || local?.checkOutPhoto,
+            };
+          })
+        : prev.attendance;
+
+      return {
+        shops: nextShops,
+        products: payload.products ?? prev.products,
+        invoices: payload.invoices ?? prev.invoices,
+        staff: nextStaff,
+        attendance: nextAttendance,
+        salarySlips: payload.salarySlips ?? prev.salarySlips,
+        crmLeads: payload.crmLeads ?? prev.crmLeads,
+        vendors: payload.vendors ?? prev.vendors,
+        purchaseOrders: payload.purchaseOrders ?? prev.purchaseOrders,
+        workOrders: payload.workOrders ?? prev.workOrders,
+        session: sessionOverride !== undefined ? sessionOverride : prev.session,
+      };
+    });
+  };
+
+  const setActiveSession = (session: AuthSession | null) => {
+    setState((prev) => ({ ...prev, session }));
   };
 
   const recoverPassword = (
@@ -1294,6 +1366,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         loginWithCredentials,
         registerShopAndLogin,
+        hydrateCloudState,
+        setActiveSession,
         recoverPassword,
         updateOwnerPassword,
         openShopAsOwner,

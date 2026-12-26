@@ -72,6 +72,11 @@ interface WorkspaceModeContextValue {
   updateClinicData: (updater: (prev: ClinicWorkspaceData) => ClinicWorkspaceData) => void;
   clearClinicDemoData: () => void;
   loadClinicDemoData: () => void;
+  hydrateModeState: (payload: {
+    mode?: WorkspaceMode;
+    caData?: Partial<CaWorkspaceData>;
+    clinicData?: Partial<ClinicWorkspaceData>;
+  }) => void;
 }
 
 const WorkspaceModeContext = createContext<WorkspaceModeContextValue | undefined>(undefined);
@@ -133,6 +138,38 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
     setClinicData(buildClinicSeedData());
   };
 
+  const hydrateModeState = (payload: {
+    mode?: WorkspaceMode;
+    caData?: Partial<CaWorkspaceData>;
+    clinicData?: Partial<ClinicWorkspaceData>;
+  }) => {
+    if (payload.mode) {
+      setModeState(payload.mode);
+    }
+    if (payload.caData) {
+      setCaData((prev) => ({
+        firmProfile: payload.caData?.firmProfile || prev.firmProfile,
+        clients: payload.caData?.clients ?? prev.clients,
+        tasks: payload.caData?.tasks ?? prev.tasks,
+        documents: payload.caData?.documents ?? prev.documents,
+        dscRecords: payload.caData?.dscRecords ?? prev.dscRecords,
+        invoices: payload.caData?.invoices ?? prev.invoices,
+        staff: payload.caData?.staff ?? prev.staff,
+      }));
+    }
+    if (payload.clinicData) {
+      setClinicData((prev) => ({
+        clinicProfile: payload.clinicData?.clinicProfile || prev.clinicProfile,
+        patients: payload.clinicData?.patients ?? prev.patients,
+        queue: payload.clinicData?.queue ?? prev.queue,
+        medicines: payload.clinicData?.medicines ?? prev.medicines,
+        prescriptions: payload.clinicData?.prescriptions ?? prev.prescriptions,
+        receipts: payload.clinicData?.receipts ?? prev.receipts,
+        staff: payload.clinicData?.staff ?? prev.staff,
+      }));
+    }
+  };
+
   return (
     <WorkspaceModeContext.Provider
       value={{
@@ -146,6 +183,7 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
         updateClinicData,
         clearClinicDemoData,
         loadClinicDemoData,
+        hydrateModeState,
       }}
     >
       {children}

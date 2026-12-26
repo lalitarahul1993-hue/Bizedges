@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, LogOut, Menu, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { BrandLogo } from './BrandLogo';
+import { CloudSyncBanner } from './CloudSyncBanner';
 
 export interface NavItem {
   id: string;
@@ -44,7 +46,8 @@ export function DashboardShell({
   children,
 }: DashboardShellProps) {
   const navigate = useNavigate();
-  const { session, logout } = useApp();
+  const { session } = useApp();
+  const { signOutAll } = useFirebaseSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
@@ -66,7 +69,7 @@ export function DashboardShell({
   const confirmSignOut = () => {
     setLogoutModalOpen(false);
     setDrawerOpen(false);
-    logout();
+    void signOutAll();
     navigate('/');
   };
 
@@ -355,6 +358,7 @@ export function DashboardShell({
 
         {/* Viewport Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+          <CloudSyncBanner />
           {children}
         </main>
       </div>

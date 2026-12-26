@@ -2,6 +2,8 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { WorkspaceModeProvider } from './context/WorkspaceModeContext';
+import { FirebaseSyncProvider } from './context/FirebaseSyncContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/LandingPage';
 import { SuperAdminDashboard } from './pages/SuperAdminDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
@@ -32,9 +34,11 @@ function RoleRoute({
 
 export default function App() {
   return (
-    <AppProvider>
-      <WorkspaceModeProvider>
-        <BrowserRouter>
+    <ErrorBoundary>
+      <AppProvider>
+        <WorkspaceModeProvider>
+          <FirebaseSyncProvider>
+            <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
@@ -67,10 +71,12 @@ export default function App() {
           />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        <PrintHost />
-        <ToastContainer />
-      </BrowserRouter>
-      </WorkspaceModeProvider>
-    </AppProvider>
+              <PrintHost />
+              <ToastContainer />
+            </BrowserRouter>
+          </FirebaseSyncProvider>
+        </WorkspaceModeProvider>
+      </AppProvider>
+    </ErrorBoundary>
   );
 }
