@@ -3,13 +3,14 @@ import { onAuthStateChanged } from 'firebase/auth';
 import {
   auth,
   batchSyncUserRecords,
+  computeStaffCredentialKey,
   consumeGoogleRedirectResult,
-  ensureFreshVerifiedToken,
+  deleteStaffLoginCloud,
   ensureUserProfileDoc,
   formatFirebaseAuthError,
   isStandaloneTopWindow,
   loadUserCloudData,
-  resendFirebaseVerificationEmail,
+  lookupStaffLoginCloud,
   sanitizeForFirestore,
   sendFirebasePasswordResetEmail,
   signInWithEmailAuth,
@@ -18,6 +19,7 @@ import {
   signOutFirebaseAuth,
   signUpWithEmailAuth,
   toSafeDocId,
+  upsertStaffLoginCloud,
   type BatchSyncItem,
   type CloudRecordCollection,
   type CloudRecordEntry,
@@ -61,7 +63,7 @@ import type {
   WorkspaceMode,
 } from '../types/modes';
 
-export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'needs_verification' | 'error';
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
 export interface PendingGoogleRedirect {
   status: 'signed_in' | 'needs_onboarding';
@@ -85,9 +87,8 @@ interface FirebaseSyncContextValue {
   }>;
   signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; needsOnboarding?: boolean; user?: FirebaseUser; error?: string }>;
   signUpWithEmail: (email: string, password: string, displayName: string) => Promise<{ ok: boolean; user?: FirebaseUser; error?: string }>;
+  loginStaffCloud: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
-  resendVerification: () => Promise<void>;
-  verifyAndSyncNow: () => Promise<void>;
   signOutAll: () => Promise<void>;
 }
 
@@ -205,6 +206,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     session,
     hydrateCloudState,
     setActiveSession,
+    loginStaffFromCloud,
     logout,
     pushToast,
   } = useApp();
@@ -225,6 +227,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
   // Snapshot map of what we know is already persisted in Firestore (docId -> canonical JSON)
   const syncedSnapshotRef = useRef<Map<string, string>>(new Map());
+  const syncedStaffKeysRef = useRef<Map<string, string>>(new Map()); // credentialKey -> payloadHash
   const syncedModeRef = useRef<WorkspaceMode | null>(null);
   const initialLoadedUidRef = useRef<string | null>(null);
   const hydrateInFlightRef = useRef<{ uid: string; promise: Promise<{ hasShop: boolean }> } | null>(null);
@@ -357,21 +360,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       }
 
       const task = (async (): Promise<{ hasShop: boolean }> => {
-        if (!user.emailVerified) {
-          setCloudStatus('needs_verification');
-          setCloudError('');
-          initialLoadedUidRef.current = user.uid;
-          return { hasShop: false };
-        }
-
-        const tokenVerified = await ensureFreshVerifiedToken(user);
-        if (!tokenVerified) {
-          setCloudStatus('needs_verification');
-          setCloudError('');
-          initialLoadedUidRef.current = user.uid;
-          return { hasShop: false };
-        }
-
         setCloudStatus('syncing');
         setCloudError('');
         hydratingRef.current = true;
@@ -526,7 +514,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
   // Debounced diff-based push to Firestore under users/{uid}/records
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!authReady || !firebaseUser) return;
     if (initialLoadedUidRef.current !== firebaseUser.uid) return;
     if (hydratingRef.current) return;
 
@@ -601,6 +589,72 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     };
   }, [authReady, firebaseUser, mode, buildLocalRecordMap]);
 
+  // Sync owner's staff login lookup entries to /staffLogins/{sha256(loginId::password)}
+  // so added staff members can sign in from their own phone or any other browser.
+  useEffect(() => {
+    if (!authReady || !firebaseUser || hydratingRef.current) return;
+    if (initialLoadedUidRef.current !== firebaseUser.uid) return;
+    if (shops.length === 0) return;
+
+    const timer = window.setTimeout(async () => {
+      const nextKeys = new Map<string, string>();
+
+      for (const member of staff) {
+        if (!member.loginId || !member.password) continue;
+        const parentShop = shops.find((s) => s.id === member.shopId);
+        if (!parentShop) continue;
+
+        try {
+          const credKey = await computeStaffCredentialKey(member.loginId, member.password);
+          const payload = {
+            shopId: parentShop.id,
+            shopName: parentShop.name,
+            shopCategory: parentShop.category,
+            shopPlan: parentShop.plan,
+            shopStatus: parentShop.status,
+            shopExpiryDate: parentShop.expiryDate,
+            shopTrialEndsAt: parentShop.trialEndsAt || '',
+            shopAddress: parentShop.address,
+            shopPhone: parentShop.phone,
+            shopGstin: parentShop.gstin || '',
+            shopInvoiceFooter: parentShop.invoiceFooter || '',
+            staffId: member.id,
+            staffName: member.name,
+            staffPhone: member.phone,
+            roleTitle: member.roleTitle,
+            department: member.department || 'Operations',
+            loginId: member.loginId.trim().toLowerCase(),
+            monthlySalary: member.monthlySalary,
+            joinedDate: member.joinedDate,
+            staffStatus: member.status,
+            shiftCheckIn: member.shiftCheckIn || '09:30',
+            shiftCheckOut: member.shiftCheckOut || '18:30',
+            lateGraceMinutes: member.lateGraceMinutes ?? 0,
+            latePenaltyAmount: member.latePenaltyAmount ?? 0,
+            overtimeRatePerHour: member.overtimeRatePerHour ?? 0,
+          };
+          const hash = JSON.stringify(payload);
+          nextKeys.set(credKey, hash);
+          if (syncedStaffKeysRef.current.get(credKey) !== hash) {
+            await upsertStaffLoginCloud(firebaseUser, credKey, payload);
+          }
+        } catch {
+          // Non-fatal; retry on next staff update
+        }
+      }
+
+      for (const oldKey of syncedStaffKeysRef.current.keys()) {
+        if (!nextKeys.has(oldKey)) {
+          await deleteStaffLoginCloud(oldKey);
+        }
+      }
+
+      syncedStaffKeysRef.current = nextKeys;
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, firebaseUser, staff, shops]);
+
   const signInWithGoogle = useCallback(async () => {
     try {
       const user = await signInWithGoogleAuth();
@@ -633,30 +687,13 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       try {
         const user = await signInWithEmailAuth(email, password);
         setFirebaseUser(user);
-        const { hasShop } = await hydrateForUser(user);
-        if (!user.emailVerified) {
-          // Allow access to existing local shop if matching email
-          const localMatch = shops.find(
-            (s) => s.ownerEmail.toLowerCase() === (user.email || '').toLowerCase()
-          );
-          if (localMatch) {
-            setActiveSession({
-              role: 'admin',
-              userId: localMatch.id,
-              shopId: localMatch.id,
-              name: localMatch.ownerName,
-              emailOrId: localMatch.ownerEmail,
-            });
-            return { ok: true, needsOnboarding: false, user };
-          }
-          return { ok: true, needsOnboarding: true, user };
-        }
+        const { hasShop } = await hydrateForUser(user, true);
         return { ok: true, needsOnboarding: !hasShop, user };
       } catch (err) {
         return { ok: false, error: formatFirebaseAuthError(err) };
       }
     },
-    [hydrateForUser, shops, setActiveSession]
+    [hydrateForUser]
   );
 
   const signUpWithEmail = useCallback(
@@ -665,15 +702,24 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         const user = await signUpWithEmailAuth(email, password, displayName);
         setFirebaseUser(user);
         initialLoadedUidRef.current = user.uid;
-        if (!user.emailVerified) {
-          setCloudStatus('needs_verification');
-        }
+        setCloudStatus('syncing');
         return { ok: true, user };
       } catch (err) {
         return { ok: false, error: formatFirebaseAuthError(err) };
       }
     },
     []
+  );
+
+  const loginStaffCloud = useCallback(
+    async (identifier: string, password: string) => {
+      const record = await lookupStaffLoginCloud(identifier, password);
+      if (!record) {
+        return { ok: false };
+      }
+      return loginStaffFromCloud(record, password);
+    },
+    [loginStaffFromCloud]
   );
 
   const sendPasswordReset = useCallback(async (email: string) => {
@@ -686,73 +732,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     }
   }, [pushToast]);
 
-  const resendVerification = useCallback(async () => {
-    if (!firebaseUser) return;
-    try {
-      await resendFirebaseVerificationEmail(firebaseUser);
-      pushToast(`Verification email resent to ${firebaseUser.email}`, 'success');
-    } catch (err) {
-      pushToast(formatFirebaseAuthError(err), 'warning');
-    }
-  }, [firebaseUser, pushToast]);
-
-  const verifyAndSyncNow = useCallback(async () => {
-    if (!firebaseUser) return;
-    try {
-      await firebaseUser.reload();
-      const refreshed = auth.currentUser;
-      if (refreshed && refreshed.emailVerified) {
-        // Force-refresh JWT so Firestore rules see email_verified == true
-        const tokenVerified = await ensureFreshVerifiedToken(refreshed);
-        if (!tokenVerified) {
-          pushToast(
-            'Verification detected, refreshing session... please sign out and sign in once if sync pauses.',
-            'warning'
-          );
-          return;
-        }
-        setFirebaseUser(refreshed);
-        setCloudStatus('syncing');
-        const { records: existingRecords } = await loadUserCloudData(refreshed.uid);
-        const existingIds = new Set(existingRecords.map((r) => r.docId));
-
-        const currentMap = buildLocalRecordMap();
-        const upserts: BatchSyncItem[] = Array.from(currentMap.entries()).map(([docId, entry]) => ({
-          docId,
-          collection: entry.collection,
-          data: entry.data,
-          isNew: !existingIds.has(docId),
-        }));
-        await ensureUserProfileDoc(refreshed, mode);
-        if (upserts.length > 0) {
-          await batchSyncUserRecords(refreshed, mode, upserts, []);
-        }
-        const nextSnapshot = new Map<string, string>();
-        for (const [docId, entry] of currentMap.entries()) {
-          nextSnapshot.set(docId, entry.hash);
-        }
-        syncedSnapshotRef.current = nextSnapshot;
-        syncedModeRef.current = mode;
-        setCloudStatus('synced');
-        setCloudError('');
-        pushToast('Email verified! All your data is now synced to Firestore.', 'success');
-      } else {
-        pushToast('Email is not verified yet. Please click the link in your inbox first.', 'warning');
-      }
-    } catch (err) {
-      let msg = formatFirebaseAuthError(err);
-      try {
-        const parsed = JSON.parse(msg) as { error?: string };
-        if (parsed.error) msg = parsed.error;
-      } catch {
-        // keep message
-      }
-      setCloudStatus('error');
-      setCloudError(msg);
-      pushToast(msg, 'warning');
-    }
-  }, [firebaseUser, buildLocalRecordMap, mode, pushToast]);
-
   const signOutAll = useCallback(async () => {
     try {
       if (auth.currentUser) {
@@ -761,6 +740,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     } catch {
       // ignore sign-out error
     }
+    syncedStaffKeysRef.current = new Map();
     logout();
   }, [logout]);
 
@@ -776,9 +756,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        loginStaffCloud,
         sendPasswordReset,
-        resendVerification,
-        verifyAndSyncNow,
         signOutAll,
       }}
     >

@@ -13,10 +13,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -26,6 +22,12 @@ service cloud.firestore {
         && id.size() >= 1
         && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCredentialKey(key) {
+      return key is string
+        && key.size() == 64
+        && key.matches('^[a-f0-9]{64}$');
     }
 
     function incoming() {
@@ -101,12 +103,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidStaffLogin(data) {
+      return data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.shopId is string && data.shopId.size() >= 1 && data.shopId.size() <= 120
+        && data.shopName is string && data.shopName.size() <= 160
+        && data.shopCategory is string && data.shopCategory.size() <= 120
+        && data.shopPlan is string && data.shopPlan.size() <= 40
+        && data.shopStatus is string && data.shopStatus.size() <= 40
+        && data.shopExpiryDate is string && data.shopExpiryDate.size() <= 40
+        && data.shopTrialEndsAt is string && data.shopTrialEndsAt.size() <= 60
+        && data.shopAddress is string && data.shopAddress.size() <= 300
+        && data.shopPhone is string && data.shopPhone.size() <= 40
+        && data.shopGstin is string && data.shopGstin.size() <= 40
+        && data.shopInvoiceFooter is string && data.shopInvoiceFooter.size() <= 240
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 120
+        && data.staffName is string && data.staffName.size() <= 120
+        && data.staffPhone is string && data.staffPhone.size() <= 40
+        && data.roleTitle is string && data.roleTitle.size() <= 120
+        && data.department is string && data.department.size() <= 120
+        && data.loginId is string && data.loginId.size() >= 1 && data.loginId.size() <= 120
+        && data.monthlySalary is number && data.monthlySalary >= 0
+        && data.joinedDate is string && data.joinedDate.size() <= 40
+        && data.staffStatus is string && data.staffStatus.size() <= 40
+        && data.shiftCheckIn is string && data.shiftCheckIn.size() <= 20
+        && data.shiftCheckOut is string && data.shiftCheckOut.size() <= 20
+        && data.lateGraceMinutes is number && data.lateGraceMinutes >= 0
+        && data.latePenaltyAmount is number && data.latePenaltyAmount >= 0
+        && data.overtimeRatePerHour is number && data.overtimeRatePerHour >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Private User Profile & Workspace Root ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
 
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUser(incoming())
@@ -119,7 +154,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUser(incoming())
@@ -132,7 +167,7 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
 
       // --- Business Records Subcollection (Master Gate Synced to Parent) ---
       match /records/{recordId} {
@@ -144,7 +179,7 @@ service cloud.firestore {
         allow list: if isOwner(userId)
           && existing().ownerId == request.auth.uid;
 
-        allow create: if isVerified()
+        allow create: if isSignedIn()
           && isValidId(userId)
           && isValidId(recordId)
           && isOwner(userId)
@@ -159,7 +194,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow update: if isVerified()
+        allow update: if isSignedIn()
           && isValidId(userId)
           && isValidId(recordId)
           && isOwner(userId)
@@ -175,13 +210,64 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isVerified()
+        allow delete: if isSignedIn()
           && isValidId(userId)
           && isValidId(recordId)
           && isOwner(userId)
           && existing().ownerId == request.auth.uid
           && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
       }
+    }
+
+    // --- Cross-Device Staff Login Index (SHA-256 Keyed, Zero Listing, Zero Plaintext Passwords) ---
+    match /staffLogins/{credentialKey} {
+      allow list: if false;
+      allow get: if isValidCredentialKey(credentialKey);
+
+      allow create: if isSignedIn()
+        && isValidCredentialKey(credentialKey)
+        && isValidStaffLogin(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().keys().hasAll([
+          'ownerUid', 'shopId', 'shopName', 'shopCategory', 'shopPlan', 'shopStatus',
+          'shopExpiryDate', 'shopTrialEndsAt', 'shopAddress', 'shopPhone', 'shopGstin',
+          'shopInvoiceFooter', 'staffId', 'staffName', 'staffPhone', 'roleTitle',
+          'department', 'loginId', 'monthlySalary', 'joinedDate', 'staffStatus',
+          'shiftCheckIn', 'shiftCheckOut', 'lateGraceMinutes', 'latePenaltyAmount',
+          'overtimeRatePerHour', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerUid', 'shopId', 'shopName', 'shopCategory', 'shopPlan', 'shopStatus',
+          'shopExpiryDate', 'shopTrialEndsAt', 'shopAddress', 'shopPhone', 'shopGstin',
+          'shopInvoiceFooter', 'staffId', 'staffName', 'staffPhone', 'roleTitle',
+          'department', 'loginId', 'monthlySalary', 'joinedDate', 'staffStatus',
+          'shiftCheckIn', 'shiftCheckOut', 'lateGraceMinutes', 'latePenaltyAmount',
+          'overtimeRatePerHour', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidCredentialKey(credentialKey)
+        && isValidStaffLogin(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'shopId', 'shopName', 'shopCategory', 'shopPlan', 'shopStatus',
+            'shopExpiryDate', 'shopTrialEndsAt', 'shopAddress', 'shopPhone', 'shopGstin',
+            'shopInvoiceFooter', 'staffId', 'staffName', 'staffPhone', 'roleTitle',
+            'department', 'loginId', 'monthlySalary', 'joinedDate', 'staffStatus',
+            'shiftCheckIn', 'shiftCheckOut', 'lateGraceMinutes', 'latePenaltyAmount',
+            'overtimeRatePerHour', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn()
+        && isValidCredentialKey(credentialKey)
+        && existing().ownerUid == request.auth.uid;
     }
   }
 }

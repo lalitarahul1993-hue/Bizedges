@@ -55,6 +55,7 @@ export function LoginModal({
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    loginStaffCloud,
     sendPasswordReset,
     signOutAll,
   } = useFirebaseSync();
@@ -153,13 +154,33 @@ export function LoginModal({
     setSuccessMsg('');
     setBusy(true);
     try {
-      // First check Super Admin or local Staff / legacy Owner credentials
+      // 1. Check Super Admin, local Staff, or local Owner credentials
       const localRes = loginWithCredentials(identifier, password);
       if (localRes.ok && localRes.role) {
         routeByRole(localRes.role);
         return;
       }
-      // Otherwise authenticate Business Owner with Firebase Auth
+
+      // 2. Check cross-device cloud Staff Login (works on any phone/browser without email format)
+      const staffCloudRes = await loginStaffCloud(identifier, password);
+      if (staffCloudRes.ok) {
+        routeByRole('staff');
+        return;
+      }
+      if (staffCloudRes.error) {
+        setError(staffCloudRes.error);
+        return;
+      }
+
+      // 3. If it's a Staff Login ID (no '@' symbol), never pass it to Firebase Email Auth
+      if (!identifier.trim().includes('@')) {
+        setError(
+          'Invalid Staff Login ID or password. Please check the exact ID and password created in Admin → Staff Directory.'
+        );
+        return;
+      }
+
+      // 4. Otherwise authenticate Business Owner with Firebase Auth
       const fbRes = await signInWithEmail(identifier, password);
       if (!fbRes.ok) {
         setError(fbRes.error || localRes.error || 'Could not sign in.');

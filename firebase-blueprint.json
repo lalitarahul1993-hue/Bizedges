@@ -103,6 +103,62 @@
         }
       },
       "required": ["ownerId", "collection", "data", "createdAt", "updatedAt"]
+    },
+    "StaffLoginEntry": {
+      "title": "StaffLoginEntry",
+      "description": "SHA-256 keyed cross-device staff login lookup document stored at staffLogins/{credentialKey}. Document ID is sha256(loginId::password) with zero plaintext passwords and listing disabled.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning business account (immutable).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shopId": { "type": "string", "maxLength": 120 },
+        "shopName": { "type": "string", "maxLength": 160 },
+        "shopCategory": { "type": "string", "maxLength": 120 },
+        "shopPlan": { "type": "string", "maxLength": 40 },
+        "shopStatus": { "type": "string", "maxLength": 40 },
+        "shopExpiryDate": { "type": "string", "maxLength": 40 },
+        "shopTrialEndsAt": { "type": "string", "maxLength": 60 },
+        "shopAddress": { "type": "string", "maxLength": 300 },
+        "shopPhone": { "type": "string", "maxLength": 40 },
+        "shopGstin": { "type": "string", "maxLength": 40 },
+        "shopInvoiceFooter": { "type": "string", "maxLength": 240 },
+        "staffId": { "type": "string", "maxLength": 120 },
+        "staffName": { "type": "string", "maxLength": 120 },
+        "staffPhone": { "type": "string", "maxLength": 40 },
+        "roleTitle": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 120 },
+        "loginId": { "type": "string", "maxLength": 120 },
+        "monthlySalary": { "type": "number" },
+        "joinedDate": { "type": "string", "maxLength": 40 },
+        "staffStatus": { "type": "string", "maxLength": 40 },
+        "shiftCheckIn": { "type": "string", "maxLength": 20 },
+        "shiftCheckOut": { "type": "string", "maxLength": 20 },
+        "lateGraceMinutes": { "type": "number" },
+        "latePenaltyAmount": { "type": "number" },
+        "overtimeRatePerHour": { "type": "number" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when staff login key was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when staff login key was last updated."
+        }
+      },
+      "required": [
+        "ownerUid", "shopId", "shopName", "shopCategory", "shopPlan", "shopStatus",
+        "shopExpiryDate", "shopTrialEndsAt", "shopAddress", "shopPhone", "shopGstin",
+        "shopInvoiceFooter", "staffId", "staffName", "staffPhone", "roleTitle",
+        "department", "loginId", "monthlySalary", "joinedDate", "staffStatus",
+        "shiftCheckIn", "shiftCheckOut", "lateGraceMinutes", "latePenaltyAmount",
+        "overtimeRatePerHour", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -113,6 +169,10 @@
     "/users/{userId}/records/{recordId}": {
       "schema": { "$ref": "#/entities/WorkspaceRecord" },
       "description": "All business data records for a signed-in user, strictly isolated by UID."
+    },
+    "/staffLogins/{credentialKey}": {
+      "schema": { "$ref": "#/entities/StaffLoginEntry" },
+      "description": "SHA-256 keyed cross-device staff sign-in records. Single-doc get only; list disabled; owner-only writes."
     }
   }
 }

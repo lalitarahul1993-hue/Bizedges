@@ -4,7 +4,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -15,6 +14,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -201,32 +201,11 @@ export function toSafeDocId(collectionName: CloudRecordCollection, rawId: string
   return cleaned.slice(0, 128);
 }
 
-/**
- * Ensures the cached JWT ID token reflects `email_verified: true` after a user
- * verifies their email (reload() alone does NOT refresh the ID token sent to Firestore).
- */
-export async function ensureFreshVerifiedToken(user: User): Promise<boolean> {
-  if (!user.emailVerified) return false;
-  try {
-    const tokenResult = await user.getIdTokenResult(false);
-    if (tokenResult.claims.email_verified === true) {
-      return true;
-    }
-    const refreshedToken = await user.getIdTokenResult(true);
-    return refreshedToken.claims.email_verified === true;
-  } catch {
-    return false;
-  }
-}
-
 export async function ensureUserProfileDoc(
   user: User,
   workspaceMode: WorkspaceMode,
   displayNameOverride?: string
 ): Promise<void> {
-  const tokenVerified = await ensureFreshVerifiedToken(user);
-  if (!tokenVerified) return;
-
   const userPath = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const safeEmail = (user.email || '').trim().slice(0, 254);
@@ -329,8 +308,6 @@ export async function batchSyncUserRecords(
   upserts: BatchSyncItem[],
   deletes: string[]
 ): Promise<void> {
-  const tokenVerified = await ensureFreshVerifiedToken(user);
-  if (!tokenVerified) return;
   if (upserts.length === 0 && deletes.length === 0) return;
 
   const userPath = `users/${user.uid}`;
@@ -437,6 +414,155 @@ export async function signInWithEmailAuth(email: string, password: string): Prom
   return result.user;
 }
 
+export interface StaffCloudLoginRecord {
+  ownerUid: string;
+  shopId: string;
+  shopName: string;
+  shopCategory: string;
+  shopPlan: string;
+  shopStatus: string;
+  shopExpiryDate: string;
+  shopTrialEndsAt: string;
+  shopAddress: string;
+  shopPhone: string;
+  shopGstin: string;
+  shopInvoiceFooter: string;
+  staffId: string;
+  staffName: string;
+  staffPhone: string;
+  roleTitle: string;
+  department: string;
+  loginId: string;
+  monthlySalary: number;
+  joinedDate: string;
+  staffStatus: string;
+  shiftCheckIn: string;
+  shiftCheckOut: string;
+  lateGraceMinutes: number;
+  latePenaltyAmount: number;
+  overtimeRatePerHour: number;
+}
+
+/**
+ * Computes a deterministic 64-char SHA-256 hex credential key from loginId + password.
+ * Used as the Firestore document ID under /staffLogins/{credentialKey} so plaintext
+ * passwords are never stored in /staffLogins and listing/enumeration is impossible.
+ */
+export async function computeStaffCredentialKey(
+  loginId: string,
+  password: string
+): Promise<string> {
+  const normalized = `${loginId.trim().toLowerCase()}::${password.trim()}`;
+  const encoded = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function upsertStaffLoginCloud(
+  user: User,
+  credentialKey: string,
+  record: Omit<StaffCloudLoginRecord, 'ownerUid'>
+): Promise<void> {
+  const ref = doc(db, 'staffLogins', credentialKey);
+  const payload = {
+    ownerUid: user.uid,
+    shopId: String(record.shopId || '').slice(0, 120),
+    shopName: String(record.shopName || '').slice(0, 160),
+    shopCategory: String(record.shopCategory || '').slice(0, 120),
+    shopPlan: String(record.shopPlan || 'free_trial').slice(0, 40),
+    shopStatus: String(record.shopStatus || 'active').slice(0, 40),
+    shopExpiryDate: String(record.shopExpiryDate || '').slice(0, 40),
+    shopTrialEndsAt: String(record.shopTrialEndsAt || '').slice(0, 60),
+    shopAddress: String(record.shopAddress || '').slice(0, 300),
+    shopPhone: String(record.shopPhone || '').slice(0, 40),
+    shopGstin: String(record.shopGstin || '').slice(0, 40),
+    shopInvoiceFooter: String(record.shopInvoiceFooter || '').slice(0, 240),
+    staffId: String(record.staffId || '').slice(0, 120),
+    staffName: String(record.staffName || '').slice(0, 120),
+    staffPhone: String(record.staffPhone || '').slice(0, 40),
+    roleTitle: String(record.roleTitle || 'Staff').slice(0, 120),
+    department: String(record.department || 'Operations').slice(0, 120),
+    loginId: String(record.loginId || '').trim().toLowerCase().slice(0, 120),
+    monthlySalary: Math.max(0, Number(record.monthlySalary) || 0),
+    joinedDate: String(record.joinedDate || '').slice(0, 40),
+    staffStatus: String(record.staffStatus || 'active').slice(0, 40),
+    shiftCheckIn: String(record.shiftCheckIn || '09:30').slice(0, 20),
+    shiftCheckOut: String(record.shiftCheckOut || '18:30').slice(0, 20),
+    lateGraceMinutes: Math.max(0, Number(record.lateGraceMinutes) || 0),
+    latePenaltyAmount: Math.max(0, Number(record.latePenaltyAmount) || 0),
+    overtimeRatePerHour: Math.max(0, Number(record.overtimeRatePerHour) || 0),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `staffLogins/${credentialKey}`);
+  }
+}
+
+export async function deleteStaffLoginCloud(credentialKey: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'staffLogins', credentialKey));
+  } catch {
+    // Ignore if already removed
+  }
+}
+
+export async function lookupStaffLoginCloud(
+  loginId: string,
+  password: string
+): Promise<StaffCloudLoginRecord | null> {
+  const cleanId = loginId.trim().toLowerCase();
+  const cleanPass = password.trim();
+  if (!cleanId || !cleanPass) return null;
+
+  const credentialKey = await computeStaffCredentialKey(cleanId, cleanPass);
+  try {
+    const snap = await getDoc(doc(db, 'staffLogins', credentialKey));
+    if (!snap.exists()) return null;
+    const d = snap.data() as Partial<StaffCloudLoginRecord>;
+    if (!d.staffId || !d.shopId) return null;
+    return {
+      ownerUid: String(d.ownerUid || ''),
+      shopId: String(d.shopId),
+      shopName: String(d.shopName || 'Workspace'),
+      shopCategory: String(d.shopCategory || 'Kirana & General Store'),
+      shopPlan: String(d.shopPlan || 'growth'),
+      shopStatus: String(d.shopStatus || 'active'),
+      shopExpiryDate: String(d.shopExpiryDate || ''),
+      shopTrialEndsAt: String(d.shopTrialEndsAt || ''),
+      shopAddress: String(d.shopAddress || ''),
+      shopPhone: String(d.shopPhone || ''),
+      shopGstin: String(d.shopGstin || ''),
+      shopInvoiceFooter: String(d.shopInvoiceFooter || ''),
+      staffId: String(d.staffId),
+      staffName: String(d.staffName || 'Staff Member'),
+      staffPhone: String(d.staffPhone || ''),
+      roleTitle: String(d.roleTitle || 'Staff'),
+      department: String(d.department || 'Operations'),
+      loginId: String(d.loginId || cleanId),
+      monthlySalary: Number(d.monthlySalary) || 0,
+      joinedDate: String(d.joinedDate || ''),
+      staffStatus: String(d.staffStatus || 'active'),
+      shiftCheckIn: String(d.shiftCheckIn || '09:30'),
+      shiftCheckOut: String(d.shiftCheckOut || '18:30'),
+      lateGraceMinutes: Number(d.lateGraceMinutes) || 0,
+      latePenaltyAmount: Number(d.latePenaltyAmount) || 0,
+      overtimeRatePerHour: Number(d.overtimeRatePerHour) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function signUpWithEmailAuth(
   email: string,
   password: string,
@@ -446,20 +572,11 @@ export async function signUpWithEmailAuth(
   if (displayName.trim()) {
     await updateProfile(result.user, { displayName: displayName.trim().slice(0, 120) });
   }
-  try {
-    await sendEmailVerification(result.user);
-  } catch {
-    // Non-fatal; user can resend from banner.
-  }
   return result.user;
 }
 
 export async function sendFirebasePasswordResetEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email.trim());
-}
-
-export async function resendFirebaseVerificationEmail(user: User): Promise<void> {
-  await sendEmailVerification(user);
 }
 
 export async function signOutFirebaseAuth(): Promise<void> {

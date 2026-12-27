@@ -203,6 +203,36 @@ interface AppContextValue {
     sessionOverride?: AuthSession | null
   ) => void;
   setActiveSession: (session: AuthSession | null) => void;
+  loginStaffFromCloud: (
+    record: {
+      shopId: string;
+      shopName: string;
+      shopCategory: string;
+      shopPlan: string;
+      shopStatus: string;
+      shopExpiryDate: string;
+      shopTrialEndsAt: string;
+      shopAddress: string;
+      shopPhone: string;
+      shopGstin: string;
+      shopInvoiceFooter: string;
+      staffId: string;
+      staffName: string;
+      staffPhone: string;
+      roleTitle: string;
+      department: string;
+      loginId: string;
+      monthlySalary: number;
+      joinedDate: string;
+      staffStatus: string;
+      shiftCheckIn: string;
+      shiftCheckOut: string;
+      lateGraceMinutes: number;
+      latePenaltyAmount: number;
+      overtimeRatePerHour: number;
+    },
+    enteredPassword: string
+  ) => { ok: boolean; error?: string };
   recoverPassword: (
     identifier: string,
     phone: string,
@@ -602,6 +632,111 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveSession = (session: AuthSession | null) => {
     setState((prev) => ({ ...prev, session }));
+  };
+
+  const loginStaffFromCloud = (
+    record: {
+      shopId: string;
+      shopName: string;
+      shopCategory: string;
+      shopPlan: string;
+      shopStatus: string;
+      shopExpiryDate: string;
+      shopTrialEndsAt: string;
+      shopAddress: string;
+      shopPhone: string;
+      shopGstin: string;
+      shopInvoiceFooter: string;
+      staffId: string;
+      staffName: string;
+      staffPhone: string;
+      roleTitle: string;
+      department: string;
+      loginId: string;
+      monthlySalary: number;
+      joinedDate: string;
+      staffStatus: string;
+      shiftCheckIn: string;
+      shiftCheckOut: string;
+      lateGraceMinutes: number;
+      latePenaltyAmount: number;
+      overtimeRatePerHour: number;
+    },
+    enteredPassword: string
+  ): { ok: boolean; error?: string } => {
+    if (record.shopStatus === 'suspended') {
+      return {
+        ok: false,
+        error: 'Your shop subscription is currently suspended. Please inform the shop owner.',
+      };
+    }
+
+    const planId: PlanId =
+      record.shopPlan === 'basic' ||
+      record.shopPlan === 'growth' ||
+      record.shopPlan === 'pro'
+        ? record.shopPlan
+        : 'free_trial';
+
+    const hydratedShop: Shop = {
+      id: record.shopId,
+      name: record.shopName,
+      ownerName: 'Owner',
+      ownerEmail: '',
+      ownerPassword: '',
+      phone: record.shopPhone,
+      category: record.shopCategory as BusinessCategory,
+      plan: planId,
+      monthlyFee: PLAN_FEES[planId] ?? 0,
+      status: record.shopStatus === 'suspended' ? 'suspended' : 'active',
+      createdAt: todayISODate(),
+      expiryDate: record.shopExpiryDate || offsetISODate(30),
+      trialEndsAt: record.shopTrialEndsAt || undefined,
+      gstin: record.shopGstin,
+      address: record.shopAddress,
+      invoiceFooter: record.shopInvoiceFooter,
+    };
+
+    const hydratedStaff: StaffMember = {
+      id: record.staffId,
+      shopId: record.shopId,
+      name: record.staffName,
+      phone: record.staffPhone,
+      roleTitle: record.roleTitle,
+      department: record.department,
+      monthlySalary: record.monthlySalary,
+      loginId: record.loginId,
+      password: enteredPassword.trim(),
+      joinedDate: record.joinedDate || todayISODate(),
+      status: record.staffStatus === 'inactive' ? 'inactive' : 'active',
+      shiftCheckIn: record.shiftCheckIn || '09:30',
+      shiftCheckOut: record.shiftCheckOut || '18:30',
+      lateGraceMinutes: record.lateGraceMinutes,
+      latePenaltyAmount: record.latePenaltyAmount,
+      overtimeRatePerHour: record.overtimeRatePerHour,
+    };
+
+    const session: AuthSession = {
+      role: 'staff',
+      userId: hydratedStaff.id,
+      shopId: hydratedShop.id,
+      name: hydratedStaff.name,
+      emailOrId: hydratedStaff.loginId,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      shops: prev.shops.some((s) => s.id === hydratedShop.id)
+        ? prev.shops.map((s) => (s.id === hydratedShop.id ? { ...s, ...hydratedShop, ownerEmail: s.ownerEmail || hydratedShop.ownerEmail, ownerPassword: s.ownerPassword || '' } : s))
+        : [hydratedShop, ...prev.shops],
+      staff: prev.staff.some((st) => st.id === hydratedStaff.id)
+        ? prev.staff.map((st) => (st.id === hydratedStaff.id ? { ...st, ...hydratedStaff } : st))
+        : [hydratedStaff, ...prev.staff],
+      session,
+    }));
+
+    pushToast(`Signed in as ${hydratedStaff.name}`, 'success');
+    return { ok: true };
   };
 
   const recoverPassword = (
@@ -1676,6 +1811,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         registerShopAndLogin,
         hydrateCloudState,
         setActiveSession,
+        loginStaffFromCloud,
         recoverPassword,
         updateOwnerPassword,
         openShopAsOwner,
