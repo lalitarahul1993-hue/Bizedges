@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Edit3,
   FileSpreadsheet,
@@ -16,6 +17,7 @@ import {
 import type { AttendanceRecord, SalarySlip, Shop, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { formatDateIN, formatINR, formatTime12h, todayISODate } from '../../utils/formatters';
+import { AdminStaffOps } from './AdminStaffOps';
 
 interface AdminStaffProps {
   shop: Shop;
@@ -32,9 +34,20 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
     generateSalarySlip,
     updateSalarySlipStatus,
     triggerPrintSalarySlip,
+    leaveRequests,
+    regularizationRequests,
+    staffClaims,
   } = useApp();
 
-  const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll'>('directory');
+  const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>('directory');
+
+  const pendingOpsCount = useMemo(
+    () =>
+      leaveRequests.filter((r) => r.shopId === shop.id && r.status === 'pending').length +
+      regularizationRequests.filter((r) => r.shopId === shop.id && r.status === 'pending').length +
+      staffClaims.filter((c) => c.shopId === shop.id && c.status === 'pending').length,
+    [leaveRequests, regularizationRequests, staffClaims, shop.id]
+  );
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
   const [staffError, setStaffError] = useState('');
@@ -269,6 +282,21 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Salary Slips ({salarySlips.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('ops')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              subTab === 'ops' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            Requests &amp; Ops
+            {pendingOpsCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">
+                {pendingOpsCount}
+              </span>
+            )}
           </button>
         </div>
 
@@ -597,6 +625,9 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
           </div>
         </div>
       )}
+
+      {/* TAB 4: Staff Approvals, Tasks, EOD Reports & Notices */}
+      {subTab === 'ops' && <AdminStaffOps shop={shop} staff={staff} />}
 
       {/* Add / Edit Staff Modal with Shift Timing, Late Penalty & Hourly Overtime */}
       {showStaffModal && (

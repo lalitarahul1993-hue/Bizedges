@@ -20,6 +20,7 @@ interface LoginModalProps {
   initialTab?: 'login' | 'trial';
   initialPlan?: PlanId;
   initialCategory?: BusinessCategory;
+  initialGoogleUser?: { email: string; displayName?: string } | null;
   onClose: () => void;
 }
 
@@ -43,6 +44,7 @@ export function LoginModal({
   initialTab = 'trial',
   initialPlan = 'growth',
   initialCategory = 'Kirana & General Store',
+  initialGoogleUser = null,
   onClose,
 }: LoginModalProps) {
   const navigate = useNavigate();
@@ -54,21 +56,30 @@ export function LoginModal({
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,
+    signOutAll,
   } = useFirebaseSync();
 
-  const [tab, setTab] = useState<'login' | 'trial' | 'recover'>(initialTab);
+  const [tab, setTab] = useState<'login' | 'trial' | 'recover'>(
+    initialGoogleUser ? 'trial' : initialTab
+  );
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState(
+    initialGoogleUser
+      ? `Connected as ${initialGoogleUser.email}. Complete your business details below to open your dashboard.`
+      : ''
+  );
   const [busy, setBusy] = useState(false);
-  const [googlePendingEmail, setGooglePendingEmail] = useState<string | null>(null);
+  const [googlePendingEmail, setGooglePendingEmail] = useState<string | null>(
+    initialGoogleUser ? initialGoogleUser.email.toLowerCase() : null
+  );
 
   // Real Client Onboarding / Signup state
   const [shopName, setShopName] = useState('');
-  const [ownerName, setOwnerName] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerName, setOwnerName] = useState(initialGoogleUser?.displayName || '');
+  const [ownerEmail, setOwnerEmail] = useState(initialGoogleUser?.email || '');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
@@ -100,6 +111,10 @@ export function LoginModal({
     setBusy(true);
     try {
       const res = await signInWithGoogle();
+      if (res.redirecting) {
+        setSuccessMsg('Redirecting to Google Sign-In...');
+        return;
+      }
       if (!res.ok) {
         setError(res.error || 'Google Sign-In failed.');
         return;
@@ -115,11 +130,21 @@ export function LoginModal({
       if (res.user?.displayName) setOwnerName(res.user.displayName);
       setTab('trial');
       setSuccessMsg(
-        `Signed in as ${res.user?.email}. Complete your business details below to finish setup.`
+        `Google account connected (${res.user?.email}). Complete your business details below to open your dashboard.`
       );
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSwitchGoogleAccount = async () => {
+    setGooglePendingEmail(null);
+    setOwnerEmail('');
+    setOwnerName('');
+    setSuccessMsg('');
+    setError('');
+    await signOutAll();
+    setTab('login');
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -261,8 +286,8 @@ export function LoginModal({
         </div>
 
         <div className="p-6">
-          {/* Segmented Tab Switch */}
-          {tab !== 'recover' && (
+          {/* Segmented Tab Switch (hidden once Google account is connected for onboarding) */}
+          {tab !== 'recover' && !googlePendingEmail && (
             <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6">
               <button
                 type="button"
@@ -292,6 +317,29 @@ export function LoginModal({
                 }`}
               >
                 Sign In
+              </button>
+            </div>
+          )}
+
+          {googlePendingEmail && tab === 'trial' && (
+            <div className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-emerald-950">
+                    Finish Business Setup
+                  </div>
+                  <div className="text-xs text-emerald-800 truncate">
+                    Connected with Google: <strong>{googlePendingEmail}</strong>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSwitchGoogleAccount}
+                className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 underline underline-offset-2 shrink-0"
+              >
+                Switch
               </button>
             </div>
           )}
@@ -625,7 +673,10 @@ export function LoginModal({
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
                     placeholder="owner@company.in"
-                    className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                    readOnly={Boolean(googlePendingEmail)}
+                    className={`w-full px-3 py-2 text-sm text-black placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600 ${
+                      googlePendingEmail ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : 'bg-white'
+                    }`}
                     required
                   />
                 </div>

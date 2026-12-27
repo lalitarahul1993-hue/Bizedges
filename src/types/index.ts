@@ -336,3 +336,95 @@ export interface ToastMessage {
   text: string;
   tone: 'success' | 'info' | 'warning' | 'error';
 }
+
+// Workforce & Staff Self-Service Types (Original Royal BizEdge Suite)
+export type RequestStatus = 'pending' | 'approved' | 'rejected';
+
+export type LeaveType = 'Casual' | 'Sick' | 'Paid' | 'Half-Day';
+
+export interface StaffLeaveRequest {
+  id: string;
+  shopId: string;
+  staffId: string;
+  staffName: string;
+  leaveType: LeaveType;
+  fromDate: string; // YYYY-MM-DD
+  toDate: string; // YYYY-MM-DD
+  days: number;
+  reason: string;
+  status: RequestStatus;
+  adminNote?: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface AttendanceRegularization {
+  id: string;
+  shopId: string;
+  staffId: string;
+  staffName: string;
+  date: string; // YYYY-MM-DD
+  requestedCheckIn: string; // HH:mm
+  requestedCheckOut: string; // HH:mm
+  reason: string;
+  status: RequestStatus;
+  adminNote?: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export type ClaimKind = 'advance' | 'expense';
+
+export interface StaffClaimRequest {
+  id: string;
+  shopId: string;
+  staffId: string;
+  staffName: string;
+  kind: ClaimKind;
+  category: string; // e.g., Salary Advance, Travel, Fuel, Food, Client Visit
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note: string;
+  status: RequestStatus;
+  adminNote?: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export type StaffTaskStatus = 'todo' | 'in_progress' | 'done';
+
+export interface StaffTask {
+  id: string;
+  shopId: string;
+  assignedToStaffId: string;
+  assignedToName: string;
+  title: string;
+  description: string;
+  priority: CrmPriority;
+  dueDate: string; // YYYY-MM-DD
+  status: StaffTaskStatus;
+  createdBy: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface StaffEodReport {
+  id: string;
+  shopId: string;
+  staffId: string;
+  staffName: string;
+  date: string; // YYYY-MM-DD
+  summary: string;
+  blockers: string;
+  submittedAt: string; // ISO string
+}
+
+export type AnnouncementCategory = 'Notice' | 'Holiday' | 'Policy' | 'Urgent';
+
+export interface CompanyAnnouncement {
+  id: string;
+  shopId: string;
+  title: string;
+  message: string;
+  category: AnnouncementCategory;
+  date: string; // YYYY-MM-DD
+  readByStaffIds: string[];
+  createdAt: string; // YYYY-MM-DD
+}
+

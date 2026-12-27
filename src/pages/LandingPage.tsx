@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Briefcase,
@@ -32,6 +32,7 @@ import type { BusinessCategory, PlanId } from '../types';
 import { formatINR } from '../utils/formatters';
 import { LoginModal } from '../components/LoginModal';
 import { BrandLogo } from '../components/BrandLogo';
+import { useFirebaseSync } from '../context/FirebaseSyncContext';
 
 const HERO_3D_IMAGE = '/src/assets/images/hero_3d_command_hub_1797322215029.jpg';
 const FACTORY_IMAGE = '/src/assets/images/store_enterprise_factory_1797322214768.jpg';
@@ -213,27 +214,51 @@ const CLINIC_BENEFITS = [
 ];
 
 export function LandingPage() {
+  const navigate = useNavigate();
+  const { pendingGoogleRedirect, clearPendingGoogleRedirect } = useFirebaseSync();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [modalState, setModalState] = useState<{
     open: boolean;
     tab: 'login' | 'trial';
     plan: PlanId;
     category: BusinessCategory;
+    googleUser?: { email: string; displayName?: string } | null;
   }>({
     open: false,
     tab: 'trial',
     plan: 'growth',
     category: 'Kirana & General Store',
+    googleUser: null,
   });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [heroTilt, setHeroTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+
+  useEffect(() => {
+    if (!pendingGoogleRedirect) return;
+    if (pendingGoogleRedirect.status === 'signed_in') {
+      clearPendingGoogleRedirect();
+      navigate('/admin');
+    } else if (pendingGoogleRedirect.status === 'needs_onboarding' && pendingGoogleRedirect.email) {
+      setModalState({
+        open: true,
+        tab: 'trial',
+        plan: 'growth',
+        category: 'Kirana & General Store',
+        googleUser: {
+          email: pendingGoogleRedirect.email,
+          displayName: pendingGoogleRedirect.displayName,
+        },
+      });
+      clearPendingGoogleRedirect();
+    }
+  }, [pendingGoogleRedirect, clearPendingGoogleRedirect, navigate]);
 
   const openModal = (
     tab: 'login' | 'trial',
     plan: PlanId = 'growth',
     category: BusinessCategory = 'Kirana & General Store'
   ) => {
-    setModalState({ open: true, tab, plan, category });
+    setModalState({ open: true, tab, plan, category, googleUser: null });
   };
 
   const handleHeroPointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1194,7 +1219,8 @@ export function LandingPage() {
           initialTab={modalState.tab}
           initialPlan={modalState.plan}
           initialCategory={modalState.category}
-          onClose={() => setModalState((s) => ({ ...s, open: false }))}
+          initialGoogleUser={modalState.googleUser || null}
+          onClose={() => setModalState((s) => ({ ...s, open: false, googleUser: null }))}
         />
       )}
     </div>

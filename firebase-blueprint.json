@@ -78,7 +78,13 @@
             "clinicMedicines",
             "clinicPrescriptions",
             "clinicReceipts",
-            "clinicStaff"
+            "clinicStaff",
+            "leaveRequests",
+            "regularizationRequests",
+            "staffClaims",
+            "staffTasks",
+            "staffEodReports",
+            "announcements"
           ]
         },
         "data": {

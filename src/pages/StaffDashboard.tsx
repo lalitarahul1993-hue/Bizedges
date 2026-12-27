@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
+  CalendarDays,
   Camera,
+  CheckSquare,
   Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
+  LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
@@ -29,6 +32,11 @@ import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { InvoiceModal } from '../components/InvoiceModal';
 import { LiveAttendanceCaptureModal } from '../components/LiveAttendanceCaptureModal';
 import { StaffCRM } from './staff/StaffCRM';
+import { StaffOverview } from './staff/StaffOverview';
+import { StaffAttendanceCalendar } from './staff/StaffAttendanceCalendar';
+import { StaffRequests } from './staff/StaffRequests';
+import { StaffTasksEOD } from './staff/StaffTasksEOD';
+import { StaffIdCard } from './staff/StaffIdCard';
 import {
   formatDateIN,
   formatINR,
@@ -37,7 +45,15 @@ import {
   todayISODate,
 } from '../utils/formatters';
 
-type StaffTab = 'attendance' | 'sales_stock' | 'crm' | 'salary' | 'profile';
+type StaffTab =
+  | 'overview'
+  | 'attendance'
+  | 'requests'
+  | 'tasks'
+  | 'sales_stock'
+  | 'crm'
+  | 'salary'
+  | 'profile';
 
 const UNITS: ProductUnit[] = ['pcs', 'kg', 'litre', 'pack', 'box', 'metre'];
 
@@ -49,6 +65,12 @@ export function StaffDashboard() {
     attendance,
     salarySlips,
     crmLeads,
+    leaveRequests,
+    regularizationRequests,
+    staffClaims,
+    staffTasks,
+    staffEodReports,
+    announcements,
     activeShop,
     activeStaff,
     staffCheckIn,
@@ -63,7 +85,7 @@ export function StaffDashboard() {
   const currentShop =
     activeShop || (currentStaff ? shops.find((s) => s.id === currentStaff.shopId) || null : null);
 
-  const [activeTab, setActiveTab] = useState<StaffTab>('attendance');
+  const [activeTab, setActiveTab] = useState<StaffTab>('overview');
   const [tabHistory, setTabHistory] = useState<StaffTab[]>([]);
   const [now, setNow] = useState(() => new Date());
   const [captureMode, setCaptureMode] = useState<'check_in' | 'check_out' | null>(null);
@@ -169,8 +191,8 @@ export function StaffDashboard() {
     [crmLeads, currentShop]
   );
 
-  const myDueFollowUpsCount = useMemo(() => {
-    if (!currentStaff) return 0;
+  const myDueFollowUps = useMemo(() => {
+    if (!currentStaff) return [];
     return shopCrmLeads.filter(
       (l) =>
         l.assignedStaffId === currentStaff.id &&
@@ -178,8 +200,77 @@ export function StaffDashboard() {
         l.stage !== 'lost' &&
         l.nextFollowUpDate &&
         l.nextFollowUpDate <= today
-    ).length;
+    );
   }, [shopCrmLeads, currentStaff, today]);
+  const myDueFollowUpsCount = myDueFollowUps.length;
+
+  const myLeaves = useMemo(
+    () =>
+      currentStaff
+        ? leaveRequests
+            .filter((r) => r.staffId === currentStaff.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : [],
+    [leaveRequests, currentStaff]
+  );
+
+  const myRegularizations = useMemo(
+    () =>
+      currentStaff
+        ? regularizationRequests
+            .filter((r) => r.staffId === currentStaff.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : [],
+    [regularizationRequests, currentStaff]
+  );
+
+  const myClaims = useMemo(
+    () =>
+      currentStaff
+        ? staffClaims
+            .filter((c) => c.staffId === currentStaff.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : [],
+    [staffClaims, currentStaff]
+  );
+
+  const myTasks = useMemo(
+    () =>
+      currentStaff
+        ? staffTasks
+            .filter((t) => t.assignedToStaffId === currentStaff.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : [],
+    [staffTasks, currentStaff]
+  );
+
+  const myEodReports = useMemo(
+    () =>
+      currentStaff
+        ? staffEodReports
+            .filter((r) => r.staffId === currentStaff.id)
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [staffEodReports, currentStaff]
+  );
+
+  const shopAnnouncements = useMemo(
+    () =>
+      currentShop
+        ? announcements
+            .filter((a) => a.shopId === currentShop.id)
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [announcements, currentShop]
+  );
+
+  const unreadNoticesCount = useMemo(
+    () =>
+      currentStaff
+        ? shopAnnouncements.filter((a) => !a.readByStaffIds.includes(currentStaff.id)).length
+        : 0,
+    [shopAnnouncements, currentStaff]
+  );
 
   if (!currentStaff || !currentShop) {
     return (
@@ -319,8 +410,27 @@ export function StaffDashboard() {
     });
   };
 
+  const openTasksCount = myTasks.filter((t) => t.status !== 'done').length;
+
   const navItems: NavItem[] = [
-    { id: 'attendance', label: 'Attendance', shortLabel: 'Check-In', icon: Clock },
+    { id: 'overview', label: 'Home Overview', shortLabel: 'Home', icon: LayoutDashboard },
+    { id: 'attendance', label: 'Attendance & Calendar', shortLabel: 'Attend', icon: Clock },
+    {
+      id: 'requests',
+      label: 'Leave, Advance & Claims',
+      shortLabel: 'Leave',
+      icon: CalendarDays,
+      badgeCount:
+        myLeaves.filter((l) => l.status === 'pending').length +
+        myClaims.filter((c) => c.status === 'pending').length,
+    },
+    {
+      id: 'tasks',
+      label: 'Tasks, EOD & Notices',
+      shortLabel: 'Tasks',
+      icon: CheckSquare,
+      badgeCount: openTasksCount + unreadNoticesCount,
+    },
     { id: 'sales_stock', label: 'Sales & Add Items', shortLabel: 'Sales', icon: ShoppingBag },
     {
       id: 'crm',
@@ -330,7 +440,7 @@ export function StaffDashboard() {
       badgeCount: myDueFollowUpsCount,
     },
     { id: 'salary', label: 'My Salary Slips', shortLabel: 'Salary', icon: FileSpreadsheet },
-    { id: 'profile', label: 'Profile Settings', shortLabel: 'Profile', icon: User },
+    { id: 'profile', label: 'Profile & ID Card', shortLabel: 'Profile', icon: User },
   ];
 
   const liveClockStr = now.toLocaleTimeString('en-IN', {
@@ -360,7 +470,7 @@ export function StaffDashboard() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onBack={handleBack}
-        showBackButton={activeTab !== 'attendance' || tabHistory.length > 0}
+        showBackButton={activeTab !== 'overview' || tabHistory.length > 0}
       >
         {parentTrialPaused ? (
           <div className="max-w-xl mx-auto mt-8 bg-white border border-rose-200 rounded-2xl p-8 text-center shadow-sm">
@@ -379,9 +489,28 @@ export function StaffDashboard() {
           </div>
         ) : (
         <>
+        {/* 0. HOME OVERVIEW */}
+        {activeTab === 'overview' && (
+          <StaffOverview
+            shop={currentShop}
+            staff={currentStaff}
+            now={now}
+            todayRecord={todayRecord}
+            myAttendance={myAttendance}
+            myLeaves={myLeaves}
+            myClaims={myClaims}
+            myTasks={myTasks}
+            myDueFollowUps={myDueFollowUps}
+            announcements={shopAnnouncements}
+            onCheckIn={() => setCaptureMode('check_in')}
+            onCheckOut={() => setCaptureMode('check_out')}
+            onNavigate={handleSelectTab}
+          />
+        )}
+
         {/* 1. ATTENDANCE (LIVE PHOTO & GPS LOCATION — STRICTLY MANUAL) */}
         {activeTab === 'attendance' && (
-          <div className="space-y-6 max-w-3xl">
+          <div className="space-y-6 max-w-4xl">
             <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
@@ -561,7 +690,36 @@ export function StaffDashboard() {
                 </table>
               </div>
             </div>
+
+            <StaffAttendanceCalendar
+              shop={currentShop}
+              staff={currentStaff}
+              myAttendance={myAttendance}
+              myLeaves={myLeaves}
+              myRegularizations={myRegularizations}
+            />
           </div>
+        )}
+
+        {/* 1B. LEAVE, ADVANCE SALARY & EXPENSE CLAIMS */}
+        {activeTab === 'requests' && (
+          <StaffRequests
+            shop={currentShop}
+            staff={currentStaff}
+            myLeaves={myLeaves}
+            myClaims={myClaims}
+          />
+        )}
+
+        {/* 1C. TASKS, DAILY EOD WORK REPORT & COMPANY NOTICES */}
+        {activeTab === 'tasks' && (
+          <StaffTasksEOD
+            shop={currentShop}
+            staff={currentStaff}
+            myTasks={myTasks}
+            myEodReports={myEodReports}
+            announcements={shopAnnouncements}
+          />
         )}
 
         {/* 2. RECORD DAILY SALES & ADD ITEMS (STRICTLY NO STOCK VALUATION OR PROFIT MARGINS) */}
@@ -972,95 +1130,102 @@ export function StaffDashboard() {
           </div>
         )}
 
-        {/* 4. STAFF PROFILE SETTINGS */}
+        {/* 4. STAFF PROFILE SETTINGS & DIGITAL ID CARD */}
         {activeTab === 'profile' && (
-          <div className="max-w-xl bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200">
-              <h2 className="font-display font-bold text-base text-slate-900">Profile Settings</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Update your personal contact information, photo, and login password
-              </p>
-            </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200">
+                <h2 className="font-display font-bold text-base text-slate-900">Profile Settings</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Update your personal contact information, photo, and login password
+                </p>
+              </div>
 
-            <form onSubmit={handleSaveProfile} className="p-6 space-y-5">
-              <div className="flex items-center gap-4 pb-5 border-b border-slate-200">
-                <div className="w-16 h-16 rounded-full bg-indigo-100 text-indigo-800 font-display font-bold text-xl flex items-center justify-center overflow-hidden shrink-0">
-                  {profPhoto ? (
-                    <img src={profPhoto} alt={profName} className="w-full h-full object-cover" />
-                  ) : (
-                    (profName || 'S').charAt(0).toUpperCase()
-                  )}
+              <form onSubmit={handleSaveProfile} className="p-6 space-y-5">
+                <div className="flex items-center gap-4 pb-5 border-b border-slate-200">
+                  <div className="w-16 h-16 rounded-full bg-indigo-100 text-indigo-800 font-display font-bold text-xl flex items-center justify-center overflow-hidden shrink-0">
+                    {profPhoto ? (
+                      <img src={profPhoto} alt={profName} className="w-full h-full object-cover" />
+                    ) : (
+                      (profName || 'S').charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div>
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      Change Photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Login ID: <span className="font-mono">{currentStaff.loginId}</span>
+                    </p>
+                  </div>
                 </div>
+
                 <div>
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    Change Photo
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Login ID: <span className="font-mono">{currentStaff.loginId}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  value={profName}
-                  onChange={(e) => setProfName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Phone Number</label>
-                <input
-                  type="tel"
-                  value={profPhone}
-                  onChange={(e) => setProfPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Account Password (View or Reset)
-                </label>
-                <div className="relative">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
                   <input
-                    type={showProfPassword ? 'text' : 'password'}
-                    value={profPassword}
-                    onChange={(e) => setProfPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2.5 text-sm text-black bg-white border border-slate-300 rounded-lg"
+                    type="text"
+                    value={profName}
+                    onChange={(e) => setProfName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg"
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowProfPassword((prev) => !prev)}
-                    aria-label={showProfPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900"
-                  >
-                    {showProfPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
                 </div>
-              </div>
 
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
-              >
-                <Save className="w-4 h-4" />
-                Save Profile
-              </button>
-            </form>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Phone Number</label>
+                  <input
+                    type="tel"
+                    value={profPhone}
+                    onChange={(e) => setProfPhone(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Account Password (View or Reset)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showProfPassword ? 'text' : 'password'}
+                      value={profPassword}
+                      onChange={(e) => setProfPassword(e.target.value)}
+                      className="w-full pl-3.5 pr-10 py-2.5 text-sm text-black bg-white border border-slate-300 rounded-lg"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowProfPassword((prev) => !prev)}
+                      aria-label={showProfPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900"
+                    >
+                      {showProfPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
+                >
+                  <Save className="w-4 h-4" />
+                  Save Profile
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-5 space-y-3">
+              <div className="text-xs font-bold text-slate-700">Digital Staff ID Card</div>
+              <StaffIdCard shop={currentShop} staff={currentStaff} photoDataUrl={profPhoto} />
+            </div>
           </div>
         )}
         </>

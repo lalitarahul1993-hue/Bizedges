@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type {
   AttendanceRecord,
+  AttendanceRegularization,
   AuthSession,
   BillItem,
   BusinessCategory,
+  CompanyAnnouncement,
   CrmLead,
   GeoLocationStamp,
   Invoice,
@@ -13,10 +15,16 @@ import type {
   Product,
   PurchaseOrder,
   PurchaseOrderStatus,
+  RequestStatus,
   SalarySlip,
   Shop,
   ShopStatus,
+  StaffClaimRequest,
+  StaffEodReport,
+  StaffLeaveRequest,
   StaffMember,
+  StaffTask,
+  StaffTaskStatus,
   TaxMode,
   ToastMessage,
   Vendor,
@@ -52,6 +60,12 @@ interface PersistedState {
   vendors: Vendor[];
   purchaseOrders: PurchaseOrder[];
   workOrders: WorkOrder[];
+  leaveRequests: StaffLeaveRequest[];
+  regularizationRequests: AttendanceRegularization[];
+  staffClaims: StaffClaimRequest[];
+  staffTasks: StaffTask[];
+  staffEodReports: StaffEodReport[];
+  announcements: CompanyAnnouncement[];
   session: AuthSession | null;
 }
 
@@ -67,6 +81,12 @@ function buildEmptyState(): PersistedState {
     vendors: [],
     purchaseOrders: [],
     workOrders: [],
+    leaveRequests: [],
+    regularizationRequests: [],
+    staffClaims: [],
+    staffTasks: [],
+    staffEodReports: [],
+    announcements: [],
     session: null,
   };
 }
@@ -92,6 +112,14 @@ function loadState(): PersistedState {
       vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
       purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
       workOrders: Array.isArray(parsed.workOrders) ? parsed.workOrders : [],
+      leaveRequests: Array.isArray(parsed.leaveRequests) ? parsed.leaveRequests : [],
+      regularizationRequests: Array.isArray(parsed.regularizationRequests)
+        ? parsed.regularizationRequests
+        : [],
+      staffClaims: Array.isArray(parsed.staffClaims) ? parsed.staffClaims : [],
+      staffTasks: Array.isArray(parsed.staffTasks) ? parsed.staffTasks : [],
+      staffEodReports: Array.isArray(parsed.staffEodReports) ? parsed.staffEodReports : [],
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
       session: parsed.session ?? null,
     };
   } catch {
@@ -149,6 +177,12 @@ interface AppContextValue {
   vendors: Vendor[];
   purchaseOrders: PurchaseOrder[];
   workOrders: WorkOrder[];
+  leaveRequests: StaffLeaveRequest[];
+  regularizationRequests: AttendanceRegularization[];
+  staffClaims: StaffClaimRequest[];
+  staffTasks: StaffTask[];
+  staffEodReports: StaffEodReport[];
+  announcements: CompanyAnnouncement[];
   session: AuthSession | null;
   activeShop: Shop | null;
   activeStaff: StaffMember | null;
@@ -251,6 +285,38 @@ interface AppContextValue {
   updateWorkOrder: (woId: string, updates: Partial<Omit<WorkOrder, 'id' | 'shopId'>>) => void;
   completeWorkOrderAndStockIn: (woId: string) => void;
   deleteWorkOrder: (woId: string) => void;
+
+  // Staff Workforce & HR Self-Service
+  submitLeaveRequest: (
+    req: Omit<StaffLeaveRequest, 'id' | 'status' | 'createdAt'>
+  ) => StaffLeaveRequest;
+  updateLeaveRequestStatus: (id: string, status: RequestStatus, adminNote?: string) => void;
+  deleteLeaveRequest: (id: string) => void;
+
+  submitRegularizationRequest: (
+    req: Omit<AttendanceRegularization, 'id' | 'status' | 'createdAt'>
+  ) => AttendanceRegularization;
+  updateRegularizationStatus: (id: string, status: RequestStatus, adminNote?: string) => void;
+
+  submitStaffClaim: (
+    claim: Omit<StaffClaimRequest, 'id' | 'status' | 'createdAt'>
+  ) => StaffClaimRequest;
+  updateStaffClaimStatus: (id: string, status: RequestStatus, adminNote?: string) => void;
+  deleteStaffClaim: (id: string) => void;
+
+  addStaffTask: (task: Omit<StaffTask, 'id' | 'createdAt'>) => StaffTask;
+  updateStaffTaskStatus: (id: string, status: StaffTaskStatus) => void;
+  deleteStaffTask: (id: string) => void;
+
+  submitStaffEodReport: (
+    report: Omit<StaffEodReport, 'id' | 'submittedAt'>
+  ) => StaffEodReport;
+
+  addAnnouncement: (
+    ann: Omit<CompanyAnnouncement, 'id' | 'readByStaffIds' | 'createdAt'>
+  ) => CompanyAnnouncement;
+  markAnnouncementRead: (announcementId: string, staffId: string) => void;
+  deleteAnnouncement: (announcementId: string) => void;
 
   // Printing & Toasts
   triggerPrintInvoice: (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => void;
@@ -523,6 +589,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         vendors: payload.vendors ?? prev.vendors,
         purchaseOrders: payload.purchaseOrders ?? prev.purchaseOrders,
         workOrders: payload.workOrders ?? prev.workOrders,
+        leaveRequests: payload.leaveRequests ?? prev.leaveRequests,
+        regularizationRequests: payload.regularizationRequests ?? prev.regularizationRequests,
+        staffClaims: payload.staffClaims ?? prev.staffClaims,
+        staffTasks: payload.staffTasks ?? prev.staffTasks,
+        staffEodReports: payload.staffEodReports ?? prev.staffEodReports,
+        announcements: payload.announcements ?? prev.announcements,
         session: sessionOverride !== undefined ? sessionOverride : prev.session,
       };
     });
@@ -1305,6 +1377,236 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pushToast('Work Order deleted', 'info');
   };
 
+  // --- Workforce & Staff Self-Service Actions ---
+  const submitLeaveRequest = (
+    reqInput: Omit<StaffLeaveRequest, 'id' | 'status' | 'createdAt'>
+  ): StaffLeaveRequest => {
+    const req: StaffLeaveRequest = {
+      ...reqInput,
+      id: `lvr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      status: 'pending',
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, leaveRequests: [req, ...prev.leaveRequests] }));
+    pushToast(`${req.leaveType} leave request sent to Admin for approval`, 'success');
+    return req;
+  };
+
+  const updateLeaveRequestStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    setState((prev) => ({
+      ...prev,
+      leaveRequests: prev.leaveRequests.map((r) =>
+        r.id === id ? { ...r, status, adminNote: adminNote ?? r.adminNote } : r
+      ),
+    }));
+    pushToast(`Leave request marked ${status}`, status === 'approved' ? 'success' : 'info');
+  };
+
+  const deleteLeaveRequest = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      leaveRequests: prev.leaveRequests.filter((r) => r.id !== id),
+    }));
+    pushToast('Leave request removed', 'info');
+  };
+
+  const submitRegularizationRequest = (
+    reqInput: Omit<AttendanceRegularization, 'id' | 'status' | 'createdAt'>
+  ): AttendanceRegularization => {
+    const req: AttendanceRegularization = {
+      ...reqInput,
+      id: `reg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      status: 'pending',
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({
+      ...prev,
+      regularizationRequests: [req, ...prev.regularizationRequests],
+    }));
+    pushToast('Attendance correction request submitted to Admin', 'success');
+    return req;
+  };
+
+  const updateRegularizationStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    setState((prev) => {
+      const target = prev.regularizationRequests.find((r) => r.id === id);
+      let nextAttendance = prev.attendance;
+
+      if (target && status === 'approved') {
+        const hours = Math.max(0.5, calcHoursBetween(target.requestedCheckIn, target.requestedCheckOut));
+        const existingIdx = prev.attendance.findIndex(
+          (a) => a.shopId === target.shopId && a.staffId === target.staffId && a.date === target.date
+        );
+        const member = prev.staff.find((s) => s.id === target.staffId);
+        const otHours = calcOvertimeHours(target.requestedCheckOut, member?.shiftCheckOut || '18:00');
+        const otPay = Math.round(otHours * (member?.overtimeRatePerHour || 0));
+
+        if (existingIdx >= 0) {
+          nextAttendance = prev.attendance.map((a, idx) =>
+            idx === existingIdx
+              ? {
+                  ...a,
+                  checkIn: target.requestedCheckIn,
+                  checkOut: target.requestedCheckOut,
+                  totalHours: hours,
+                  overtimeHours: otHours,
+                  overtimePay: otPay,
+                  status: hours < 4 ? 'half_day' : 'present',
+                }
+              : a
+          );
+        } else {
+          const newRec: AttendanceRecord = {
+            id: `att-${target.staffId}-${target.date}`,
+            shopId: target.shopId,
+            staffId: target.staffId,
+            date: target.date,
+            checkIn: target.requestedCheckIn,
+            checkOut: target.requestedCheckOut,
+            totalHours: hours,
+            lateMinutes: 0,
+            latePenalty: 0,
+            overtimeHours: otHours,
+            overtimePay: otPay,
+            status: hours < 4 ? 'half_day' : 'present',
+          };
+          nextAttendance = [newRec, ...prev.attendance];
+        }
+      }
+
+      return {
+        ...prev,
+        attendance: nextAttendance,
+        regularizationRequests: prev.regularizationRequests.map((r) =>
+          r.id === id ? { ...r, status, adminNote: adminNote ?? r.adminNote } : r
+        ),
+      };
+    });
+    pushToast(
+      status === 'approved'
+        ? 'Regularization approved & attendance log updated'
+        : `Regularization request marked ${status}`,
+      status === 'approved' ? 'success' : 'info'
+    );
+  };
+
+  const submitStaffClaim = (
+    claimInput: Omit<StaffClaimRequest, 'id' | 'status' | 'createdAt'>
+  ): StaffClaimRequest => {
+    const claim: StaffClaimRequest = {
+      ...claimInput,
+      id: `clm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      status: 'pending',
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, staffClaims: [claim, ...prev.staffClaims] }));
+    pushToast(
+      claim.kind === 'advance'
+        ? 'Salary advance request sent to Admin'
+        : 'Expense reimbursement claim submitted',
+      'success'
+    );
+    return claim;
+  };
+
+  const updateStaffClaimStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    setState((prev) => ({
+      ...prev,
+      staffClaims: prev.staffClaims.map((c) =>
+        c.id === id ? { ...c, status, adminNote: adminNote ?? c.adminNote } : c
+      ),
+    }));
+    pushToast(`Request marked ${status}`, status === 'approved' ? 'success' : 'info');
+  };
+
+  const deleteStaffClaim = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      staffClaims: prev.staffClaims.filter((c) => c.id !== id),
+    }));
+    pushToast('Claim removed', 'info');
+  };
+
+  const addStaffTask = (taskInput: Omit<StaffTask, 'id' | 'createdAt'>): StaffTask => {
+    const task: StaffTask = {
+      ...taskInput,
+      id: `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, staffTasks: [task, ...prev.staffTasks] }));
+    pushToast(`Task "${task.title}" added`, 'success');
+    return task;
+  };
+
+  const updateStaffTaskStatus = (id: string, status: StaffTaskStatus) => {
+    setState((prev) => ({
+      ...prev,
+      staffTasks: prev.staffTasks.map((t) => (t.id === id ? { ...t, status } : t)),
+    }));
+  };
+
+  const deleteStaffTask = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      staffTasks: prev.staffTasks.filter((t) => t.id !== id),
+    }));
+    pushToast('Task removed', 'info');
+  };
+
+  const submitStaffEodReport = (
+    reportInput: Omit<StaffEodReport, 'id' | 'submittedAt'>
+  ): StaffEodReport => {
+    const report: StaffEodReport = {
+      ...reportInput,
+      id: `eod-${reportInput.staffId}-${reportInput.date}-${Date.now()}`,
+      submittedAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      staffEodReports: [
+        report,
+        ...prev.staffEodReports.filter(
+          (e) => !(e.staffId === reportInput.staffId && e.date === reportInput.date)
+        ),
+      ],
+    }));
+    pushToast('Daily work report submitted', 'success');
+    return report;
+  };
+
+  const addAnnouncement = (
+    annInput: Omit<CompanyAnnouncement, 'id' | 'readByStaffIds' | 'createdAt'>
+  ): CompanyAnnouncement => {
+    const ann: CompanyAnnouncement = {
+      ...annInput,
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      readByStaffIds: [],
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, announcements: [ann, ...prev.announcements] }));
+    pushToast('Notice published to all staff', 'success');
+    return ann;
+  };
+
+  const markAnnouncementRead = (announcementId: string, staffId: string) => {
+    setState((prev) => ({
+      ...prev,
+      announcements: prev.announcements.map((a) =>
+        a.id === announcementId && !a.readByStaffIds.includes(staffId)
+          ? { ...a, readByStaffIds: [...a.readByStaffIds, staffId] }
+          : a
+      ),
+    }));
+  };
+
+  const deleteAnnouncement = (announcementId: string) => {
+    setState((prev) => ({
+      ...prev,
+      announcements: prev.announcements.filter((a) => a.id !== announcementId),
+    }));
+    pushToast('Notice removed', 'info');
+  };
+
   const triggerPrintInvoice = (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => {
     setPrintJob({ type: 'invoice', invoice, shop, format });
   };
@@ -1359,6 +1661,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         vendors: state.vendors,
         purchaseOrders: state.purchaseOrders,
         workOrders: state.workOrders,
+        leaveRequests: state.leaveRequests,
+        regularizationRequests: state.regularizationRequests,
+        staffClaims: state.staffClaims,
+        staffTasks: state.staffTasks,
+        staffEodReports: state.staffEodReports,
+        announcements: state.announcements,
         session: state.session,
         activeShop,
         activeStaff,
@@ -1404,6 +1712,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateWorkOrder,
         completeWorkOrderAndStockIn,
         deleteWorkOrder,
+        submitLeaveRequest,
+        updateLeaveRequestStatus,
+        deleteLeaveRequest,
+        submitRegularizationRequest,
+        updateRegularizationStatus,
+        submitStaffClaim,
+        updateStaffClaimStatus,
+        deleteStaffClaim,
+        addStaffTask,
+        updateStaffTaskStatus,
+        deleteStaffTask,
+        submitStaffEodReport,
+        addAnnouncement,
+        markAnnouncementRead,
+        deleteAnnouncement,
         triggerPrintInvoice,
         triggerPrintSalarySlip,
         triggerPrintCaInvoice,

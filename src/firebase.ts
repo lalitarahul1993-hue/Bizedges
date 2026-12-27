@@ -3,10 +3,12 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type User,
@@ -123,7 +125,13 @@ export type CloudRecordCollection =
   | 'clinicMedicines'
   | 'clinicPrescriptions'
   | 'clinicReceipts'
-  | 'clinicStaff';
+  | 'clinicStaff'
+  | 'leaveRequests'
+  | 'regularizationRequests'
+  | 'staffClaims'
+  | 'staffTasks'
+  | 'staffEodReports'
+  | 'announcements';
 
 export interface CloudUserProfile {
   ownerId: string;
@@ -400,9 +408,28 @@ export async function batchSyncUserRecords(
   }
 }
 
+export function isStandaloneTopWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
 export async function signInWithGoogleAuth(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+}
+
+export async function signInWithGoogleRedirectAuth(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
+}
+
+export async function consumeGoogleRedirectResult(): Promise<User | null> {
+  if (!isStandaloneTopWindow()) return null;
+  const result = await getRedirectResult(auth);
+  return result?.user || null;
 }
 
 export async function signInWithEmailAuth(email: string, password: string): Promise<User> {
@@ -444,6 +471,7 @@ export function formatFirebaseAuthError(err: unknown): string {
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code)
       : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
 
   switch (code) {
     case 'auth/invalid-credential':
@@ -456,12 +484,18 @@ export function formatFirebaseAuthError(err: unknown): string {
       return 'Password is too weak. Please use at least 6 characters.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/unauthorized-domain':
+      return `This domain (${host}) is not authorized for Google Sign-In yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`;
     case 'auth/popup-closed-by-user':
-      return 'Google Sign-In popup was closed before completing.';
+      return 'Google Sign-In popup was closed before completing. Please try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Another Google Sign-In request was opened. Please wait and try once.';
     case 'auth/popup-blocked':
-      return 'Popup was blocked by your browser. Allow popups for this site and try again.';
+      return 'Popup was blocked by your browser. Allow popups for this site or try again.';
+    case 'auth/web-storage-unsupported':
+      return 'Browser storage is blocked. Enable cookies/storage and try Google Sign-In again.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication → Sign-in method, or use Continue with Google.';
+      return 'This sign-in method is not enabled yet in Firebase Console. Enable it under Authentication → Sign-in method.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
