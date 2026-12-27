@@ -25,9 +25,14 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import type { WorkspaceMode } from './types/modes';
@@ -218,14 +223,18 @@ export async function ensureUserProfileDoc(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(ref, {
-        ownerId: user.uid,
-        email: safeEmail,
-        displayName: safeName,
-        workspaceMode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        ref,
+        {
+          ownerId: user.uid,
+          email: safeEmail,
+          displayName: safeName,
+          workspaceMode,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
     } else {
       const existing = snap.data() as Partial<CloudUserProfile>;
       if (
@@ -274,22 +283,39 @@ export async function loadUserCloudData(uid: string): Promise<{
 
   const records: CloudRecordEntry[] = [];
   try {
-    const q = query(
-      collection(db, 'users', uid, 'records'),
-      where('ownerId', '==', uid),
-      limit(500)
-    );
-    const snap = await getDocs(q);
-    snap.forEach((docSnap) => {
-      const d = docSnap.data();
-      if (typeof d.collection === 'string' && d.data && typeof d.data === 'object') {
-        records.push({
-          docId: docSnap.id,
-          collection: d.collection as CloudRecordCollection,
-          data: d.data as Record<string, unknown>,
-        });
-      }
-    });
+    const PAGE_SIZE = 500;
+    const MAX_PAGES = 10;
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(
+            collection(db, 'users', uid, 'records'),
+            where('ownerId', '==', uid),
+            startAfter(lastDoc),
+            limit(PAGE_SIZE)
+          )
+        : query(
+            collection(db, 'users', uid, 'records'),
+            where('ownerId', '==', uid),
+            limit(PAGE_SIZE)
+          );
+
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.collection === 'string' && d.data && typeof d.data === 'object') {
+          records.push({
+            docId: docSnap.id,
+            collection: d.collection as CloudRecordCollection,
+            data: d.data as Record<string, unknown>,
+          });
+        }
+      });
+
+      if (snap.size < PAGE_SIZE) break;
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, recordsPath);
   }
@@ -341,14 +367,18 @@ export async function batchSyncUserRecords(
     const batch = writeBatch(db);
 
     if (i === 0 && !parentExists) {
-      batch.set(profileRef, {
-        ownerId: user.uid,
-        email: safeEmail,
-        displayName: safeName,
-        workspaceMode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      batch.set(
+        profileRef,
+        {
+          ownerId: user.uid,
+          email: safeEmail,
+          displayName: safeName,
+          workspaceMode,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
       parentExists = true;
     }
 
@@ -363,13 +393,17 @@ export async function batchSyncUserRecords(
         const boundedData = Object.fromEntries(boundedEntries);
 
         if (op.item.isNew) {
-          batch.set(ref, {
-            ownerId: user.uid,
-            collection: op.item.collection,
-            data: boundedData,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          batch.set(
+            ref,
+            {
+              ownerId: user.uid,
+              collection: op.item.collection,
+              data: boundedData,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
         } else {
           batch.update(ref, {
             data: boundedData,
@@ -381,8 +415,45 @@ export async function batchSyncUserRecords(
 
     try {
       await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, recordsPath);
+    } catch {
+      // Safe per-document fallback: never lose or overwrite an existing cloud record
+      // if one doc already existed with an immutable createdAt or was updated externally.
+      for (const op of slice) {
+        const docId = op.kind === 'upsert' ? op.item.docId : op.docId;
+        const ref = doc(db, 'users', user.uid, 'records', docId);
+        try {
+          if (op.kind === 'delete') {
+            await deleteDoc(ref);
+          } else {
+            const sanitized = sanitizeForFirestore(op.item.data) as Record<string, unknown>;
+            const existingSnap = await getDoc(ref);
+            if (!existingSnap.exists()) {
+              const boundedData = Object.fromEntries(Object.entries(sanitized).slice(0, 58));
+              await setDoc(
+                ref,
+                {
+                  ownerId: user.uid,
+                  collection: op.item.collection,
+                  data: boundedData,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+            } else {
+              const existingData = (existingSnap.data()?.data || {}) as Record<string, unknown>;
+              const mergedData = { ...existingData, ...sanitized };
+              const boundedData = Object.fromEntries(Object.entries(mergedData).slice(0, 58));
+              await updateDoc(ref, {
+                data: boundedData,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        } catch (docErr) {
+          handleFirestoreError(docErr, OperationType.WRITE, `${recordsPath}/${docId}`);
+        }
+      }
     }
   }
 }
@@ -503,7 +574,7 @@ export async function upsertStaffLoginCloud(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+      await setDoc(ref, { ...payload, createdAt: serverTimestamp() }, { merge: true });
     } else {
       await updateDoc(ref, payload);
     }
@@ -627,22 +698,30 @@ export async function getOrCreateWorkforceChannel(
     if (!parentSnap.exists()) {
       const safeEmail = (user.email || '').trim().slice(0, 254);
       const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
-      batch.set(parentRef, {
+      batch.set(
+        parentRef,
+        {
+          ownerId: user.uid,
+          email: safeEmail,
+          displayName: safeName,
+          workspaceMode: 'retail_factory',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    batch.set(
+      channelRecRef,
+      {
         ownerId: user.uid,
-        email: safeEmail,
-        displayName: safeName,
-        workspaceMode: 'retail_factory',
+        collection: 'workforceChannels',
+        data: { shopId: shopId.slice(0, 120), syncKey },
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    }
-    batch.set(channelRecRef, {
-      ownerId: user.uid,
-      collection: 'workforceChannels',
-      data: { shopId: shopId.slice(0, 120), syncKey },
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      },
+      { merge: true }
+    );
     await batch.commit();
   }
 
@@ -651,11 +730,15 @@ export async function getOrCreateWorkforceChannel(
   try {
     const wfSnap = await getDoc(wfRef);
     if (!wfSnap.exists()) {
-      await setDoc(wfRef, {
-        ownerUid: user.uid,
-        shopId: shopId.slice(0, 120),
-        createdAt: serverTimestamp(),
-      });
+      await setDoc(
+        wfRef,
+        {
+          ownerUid: user.uid,
+          shopId: shopId.slice(0, 120),
+          createdAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `workforce/${syncKey}`);
@@ -687,22 +770,30 @@ export async function upsertWorkforceItem(params: {
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(ref, {
-        ownerUid,
-        shopId: shopId.slice(0, 120),
-        staffId: (staffId || '').slice(0, 120),
-        collection: col,
-        itemId,
-        data: boundedData,
-        updatedByRole,
-        deleted,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        ref,
+        {
+          ownerUid,
+          shopId: shopId.slice(0, 120),
+          staffId: (staffId || '').slice(0, 120),
+          collection: col,
+          itemId,
+          data: boundedData,
+          updatedByRole,
+          deleted,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
     } else {
+      const existingData = (snap.data()?.data || {}) as Record<string, unknown>;
+      const mergedData = deleted
+        ? boundedData
+        : Object.fromEntries(Object.entries({ ...existingData, ...boundedData }).slice(0, 44));
       await updateDoc(ref, {
         staffId: (staffId || '').slice(0, 120),
-        data: boundedData,
+        data: mergedData,
         updatedByRole,
         deleted,
         updatedAt: serverTimestamp(),

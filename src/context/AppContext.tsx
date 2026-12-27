@@ -582,13 +582,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ) => {
     setState((prev) => {
       const localShopsById = new Map(prev.shops.map((s) => [s.id, s]));
-      const localStaffById = new Map(prev.staff.map((st) => [st.id, st]));
-      const localAttById = new Map(prev.attendance.map((a) => [a.id, a]));
+      const cloudShopIds = new Set((payload.shops || []).map((s) => s.id));
+
+      const mergeShopScoped = <T extends { id: string; shopId?: string }>(
+        remoteList: T[] | undefined,
+        localList: T[],
+        preserve?: (remote: T, local?: T) => T
+      ): T[] => {
+        if (!remoteList) return localList;
+        const map = new Map<string, T>();
+        // Keep local-only offline records belonging to the same owner's cloud shops
+        for (const localItem of localList) {
+          if (localItem?.id && (!localItem.shopId || cloudShopIds.has(localItem.shopId))) {
+            map.set(localItem.id, localItem);
+          }
+        }
+        for (const remoteItem of remoteList) {
+          if (!remoteItem?.id) continue;
+          const local = map.get(remoteItem.id);
+          const base = local ? { ...local, ...remoteItem } : remoteItem;
+          map.set(remoteItem.id, preserve ? preserve(base, local) : base);
+        }
+        return Array.from(map.values());
+      };
 
       const nextShops = payload.shops
         ? payload.shops.map((s) => {
             const local = localShopsById.get(s.id);
             return {
+              ...(local || {}),
               ...s,
               ownerPassword: s.ownerPassword || local?.ownerPassword || '',
               logoDataUrl: s.logoDataUrl || local?.logoDataUrl,
@@ -597,44 +619,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           })
         : prev.shops;
 
-      const nextStaff = payload.staff
-        ? payload.staff.map((st) => {
-            const local = localStaffById.get(st.id);
-            return {
-              ...st,
-              photoDataUrl: st.photoDataUrl || local?.photoDataUrl,
-            };
-          })
-        : prev.staff;
-
-      const nextAttendance = payload.attendance
-        ? payload.attendance.map((a) => {
-            const local = localAttById.get(a.id);
-            return {
-              ...a,
-              checkInPhoto: a.checkInPhoto || local?.checkInPhoto || '',
-              checkOutPhoto: a.checkOutPhoto || local?.checkOutPhoto,
-            };
-          })
-        : prev.attendance;
-
       return {
         shops: nextShops,
-        products: payload.products ?? prev.products,
-        invoices: payload.invoices ?? prev.invoices,
-        staff: nextStaff,
-        attendance: nextAttendance,
-        salarySlips: payload.salarySlips ?? prev.salarySlips,
-        crmLeads: payload.crmLeads ?? prev.crmLeads,
-        vendors: payload.vendors ?? prev.vendors,
-        purchaseOrders: payload.purchaseOrders ?? prev.purchaseOrders,
-        workOrders: payload.workOrders ?? prev.workOrders,
-        leaveRequests: payload.leaveRequests ?? prev.leaveRequests,
-        regularizationRequests: payload.regularizationRequests ?? prev.regularizationRequests,
-        staffClaims: payload.staffClaims ?? prev.staffClaims,
-        staffTasks: payload.staffTasks ?? prev.staffTasks,
-        staffEodReports: payload.staffEodReports ?? prev.staffEodReports,
-        announcements: payload.announcements ?? prev.announcements,
+        products: mergeShopScoped(payload.products, prev.products),
+        invoices: mergeShopScoped(payload.invoices, prev.invoices),
+        staff: mergeShopScoped(payload.staff, prev.staff, (remote, local) => ({
+          ...remote,
+          photoDataUrl: remote.photoDataUrl || local?.photoDataUrl,
+        })),
+        attendance: mergeShopScoped(payload.attendance, prev.attendance, (remote, local) => ({
+          ...remote,
+          checkInPhoto: remote.checkInPhoto || local?.checkInPhoto || '',
+          checkOutPhoto: remote.checkOutPhoto || local?.checkOutPhoto,
+        })),
+        salarySlips: mergeShopScoped(payload.salarySlips, prev.salarySlips),
+        crmLeads: mergeShopScoped(payload.crmLeads, prev.crmLeads),
+        vendors: mergeShopScoped(payload.vendors, prev.vendors),
+        purchaseOrders: mergeShopScoped(payload.purchaseOrders, prev.purchaseOrders),
+        workOrders: mergeShopScoped(payload.workOrders, prev.workOrders),
+        leaveRequests: mergeShopScoped(payload.leaveRequests, prev.leaveRequests),
+        regularizationRequests: mergeShopScoped(payload.regularizationRequests, prev.regularizationRequests),
+        staffClaims: mergeShopScoped(payload.staffClaims, prev.staffClaims),
+        staffTasks: mergeShopScoped(payload.staffTasks, prev.staffTasks),
+        staffEodReports: mergeShopScoped(payload.staffEodReports, prev.staffEodReports),
+        announcements: mergeShopScoped(payload.announcements, prev.announcements),
         activeStaffSync: prev.activeStaffSync,
         session: sessionOverride !== undefined ? sessionOverride : prev.session,
       };

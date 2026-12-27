@@ -26,10 +26,11 @@ function loadMode(): WorkspaceMode {
 function loadCaData(): CaWorkspaceData {
   try {
     const raw = localStorage.getItem(CA_DATA_KEY);
-    if (!raw) return buildCaSeedData();
+    if (!raw) return buildEmptyCaData();
     const parsed = JSON.parse(raw) as Partial<CaWorkspaceData>;
+    const defaults = buildEmptyCaData().firmProfile;
     return {
-      firmProfile: parsed.firmProfile || buildCaSeedData().firmProfile,
+      firmProfile: { ...defaults, ...(parsed.firmProfile || {}) },
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       documents: Array.isArray(parsed.documents) ? parsed.documents : [],
@@ -38,17 +39,18 @@ function loadCaData(): CaWorkspaceData {
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
     };
   } catch {
-    return buildCaSeedData();
+    return buildEmptyCaData();
   }
 }
 
 function loadClinicData(): ClinicWorkspaceData {
   try {
     const raw = localStorage.getItem(CLINIC_DATA_KEY);
-    if (!raw) return buildClinicSeedData();
+    if (!raw) return buildEmptyClinicData();
     const parsed = JSON.parse(raw) as Partial<ClinicWorkspaceData>;
+    const defaults = buildEmptyClinicData().clinicProfile;
     return {
-      clinicProfile: parsed.clinicProfile || buildClinicSeedData().clinicProfile,
+      clinicProfile: { ...defaults, ...(parsed.clinicProfile || {}) },
       patients: Array.isArray(parsed.patients) ? parsed.patients : [],
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
       medicines: Array.isArray(parsed.medicines) ? parsed.medicines : [],
@@ -57,7 +59,7 @@ function loadClinicData(): ClinicWorkspaceData {
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
     };
   } catch {
-    return buildClinicSeedData();
+    return buildEmptyClinicData();
   }
 }
 
@@ -143,29 +145,47 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
     caData?: Partial<CaWorkspaceData>;
     clinicData?: Partial<ClinicWorkspaceData>;
   }) => {
+    const mergeById = <T extends { id: string }>(remote?: T[], local?: T[]): T[] => {
+      if (!remote) return local || [];
+      const map = new Map<string, T>();
+      for (const item of local || []) {
+        if (item?.id) map.set(item.id, item);
+      }
+      for (const item of remote) {
+        if (!item?.id) continue;
+        const existing = map.get(item.id);
+        map.set(item.id, existing ? { ...existing, ...item } : item);
+      }
+      return Array.from(map.values());
+    };
+
     if (payload.mode) {
       setModeState(payload.mode);
     }
     if (payload.caData) {
       setCaData((prev) => ({
-        firmProfile: payload.caData?.firmProfile || prev.firmProfile,
-        clients: payload.caData?.clients ?? prev.clients,
-        tasks: payload.caData?.tasks ?? prev.tasks,
-        documents: payload.caData?.documents ?? prev.documents,
-        dscRecords: payload.caData?.dscRecords ?? prev.dscRecords,
-        invoices: payload.caData?.invoices ?? prev.invoices,
-        staff: payload.caData?.staff ?? prev.staff,
+        firmProfile: payload.caData?.firmProfile
+          ? { ...prev.firmProfile, ...payload.caData.firmProfile }
+          : prev.firmProfile,
+        clients: mergeById(payload.caData?.clients, prev.clients),
+        tasks: mergeById(payload.caData?.tasks, prev.tasks),
+        documents: mergeById(payload.caData?.documents, prev.documents),
+        dscRecords: mergeById(payload.caData?.dscRecords, prev.dscRecords),
+        invoices: mergeById(payload.caData?.invoices, prev.invoices),
+        staff: mergeById(payload.caData?.staff, prev.staff),
       }));
     }
     if (payload.clinicData) {
       setClinicData((prev) => ({
-        clinicProfile: payload.clinicData?.clinicProfile || prev.clinicProfile,
-        patients: payload.clinicData?.patients ?? prev.patients,
-        queue: payload.clinicData?.queue ?? prev.queue,
-        medicines: payload.clinicData?.medicines ?? prev.medicines,
-        prescriptions: payload.clinicData?.prescriptions ?? prev.prescriptions,
-        receipts: payload.clinicData?.receipts ?? prev.receipts,
-        staff: payload.clinicData?.staff ?? prev.staff,
+        clinicProfile: payload.clinicData?.clinicProfile
+          ? { ...prev.clinicProfile, ...payload.clinicData.clinicProfile }
+          : prev.clinicProfile,
+        patients: mergeById(payload.clinicData?.patients, prev.patients),
+        queue: mergeById(payload.clinicData?.queue, prev.queue),
+        medicines: mergeById(payload.clinicData?.medicines, prev.medicines),
+        prescriptions: mergeById(payload.clinicData?.prescriptions, prev.prescriptions),
+        receipts: mergeById(payload.clinicData?.receipts, prev.receipts),
+        staff: mergeById(payload.clinicData?.staff, prev.staff),
       }));
     }
   };
