@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   CalendarDays,
@@ -11,7 +11,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { AnnouncementCategory, CrmPriority, Shop, StaffMember } from '../../types';
+import type {
+  AnnouncementCategory,
+  CrmPriority,
+  Shop,
+  StaffMember,
+  StaffTaskStatus,
+} from '../../types';
 import { useApp } from '../../context/AppContext';
 import { formatDateIN, formatINR, formatTime12h, todayISODate } from '../../utils/formatters';
 
@@ -32,6 +38,7 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
     updateRegularizationStatus,
     updateStaffClaimStatus,
     addStaffTask,
+    updateStaffTaskStatus,
     deleteStaffTask,
     addAnnouncement,
     deleteAnnouncement,
@@ -51,6 +58,15 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeCategory, setNoticeCategory] = useState<AnnouncementCategory>('Notice');
   const [noticeMessage, setNoticeMessage] = useState('');
+
+  // Optional Admin decision notes keyed by request ID
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!taskStaffId && staff[0]?.id) {
+      setTaskStaffId(staff[0].id);
+    }
+  }, [staff, taskStaffId]);
 
   const shopLeaves = useMemo(
     () => leaveRequests.filter((r) => r.shopId === shop.id),
@@ -111,6 +127,8 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
       message: noticeMessage.trim(),
       category: noticeCategory,
       date: today,
+      postedBy: shop.ownerName || 'Admin',
+      postedByRole: 'admin',
     });
     setNoticeTitle('');
     setNoticeMessage('');
@@ -174,34 +192,50 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                     </div>
                     <div className="text-slate-600">{r.reason}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:items-end gap-2 w-full sm:w-auto">
                     {r.status === 'pending' ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => updateLeaveRequestStatus(r.id, 'approved')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                        >
-                          <Check className="w-3.5 h-3.5" /> Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateLeaveRequestStatus(r.id, 'rejected')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
-                        >
-                          <X className="w-3.5 h-3.5" /> Reject
-                        </button>
+                        <input
+                          type="text"
+                          value={decisionNotes[r.id] || ''}
+                          onChange={(e) =>
+                            setDecisionNotes((prev) => ({ ...prev, [r.id]: e.target.value }))
+                          }
+                          placeholder="Optional note for staff..."
+                          className="w-full sm:w-52 px-2.5 py-1.5 text-[11px] border border-slate-300 rounded-lg"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateLeaveRequestStatus(r.id, 'approved', decisionNotes[r.id]?.trim() || undefined)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateLeaveRequestStatus(r.id, 'rejected', decisionNotes[r.id]?.trim() || undefined)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
+                          >
+                            <X className="w-3.5 h-3.5" /> Decline
+                          </button>
+                        </div>
                       </>
                     ) : (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-semibold capitalize ${
-                          r.status === 'approved'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-rose-50 text-rose-700'
-                        }`}
-                      >
-                        {r.status}
-                      </span>
+                      <div className="text-right space-y-0.5">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full font-semibold capitalize ${
+                            r.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {r.status === 'approved' ? 'Accepted' : 'Declined'}
+                        </span>
+                        {r.adminNote && (
+                          <div className="text-[11px] text-slate-500">Note: {r.adminNote}</div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -414,22 +448,38 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
               </div>
               <div className="divide-y divide-slate-100">
                 {shopTasks.map((t) => (
-                  <div key={t.id} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                    <div>
+                  <div key={t.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
                       <div className="font-bold text-slate-900">{t.title}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {t.assignedToName} · Due {formatDateIN(t.dueDate)} ·{' '}
-                        <span className="capitalize font-semibold">{t.status.replace('_', ' ')}</span>
+                      {t.description && (
+                        <div className="text-[11px] text-slate-600 mt-0.5">{t.description}</div>
+                      )}
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {t.assignedToName} · Due {formatDateIN(t.dueDate)} · Added by{' '}
+                        <span className="font-semibold text-slate-700">{t.createdBy}</span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteStaffTask(t.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600"
-                      aria-label="Delete task"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <select
+                        value={t.status}
+                        onChange={(e) =>
+                          updateStaffTaskStatus(t.id, e.target.value as StaffTaskStatus)
+                        }
+                        className="px-2 py-1 text-[11px] font-semibold border border-slate-300 rounded-md bg-white"
+                      >
+                        <option value="todo">To Do</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="done">Done</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => deleteStaffTask(t.id)}
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                        aria-label="Delete task"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {shopTasks.length === 0 && (
@@ -537,6 +587,11 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                       </span>
                       <span className="font-bold text-slate-900">{n.title}</span>
                       <span className="text-[11px] text-slate-400">{formatDateIN(n.date)}</span>
+                      {n.postedBy && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                          By {n.postedBy}
+                        </span>
+                      )}
                     </div>
                     <p className="text-slate-600 whitespace-pre-line">{n.message}</p>
                     <div className="text-[11px] text-emerald-700">

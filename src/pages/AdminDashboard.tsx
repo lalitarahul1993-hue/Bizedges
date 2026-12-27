@@ -25,7 +25,7 @@ import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { PLAN_LABELS } from '../data/demoData';
-import { isShopTrialExpired } from '../utils/formatters';
+import { isShopTrialExpired, todayISODate } from '../utils/formatters';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { ModeWorkspaceSettings } from '../components/ModeWorkspaceSettings';
 import { InvoiceModal } from '../components/InvoiceModal';
@@ -71,11 +71,16 @@ export function AdminDashboard() {
     vendors,
     purchaseOrders,
     workOrders,
+    leaveRequests,
+    regularizationRequests,
+    staffClaims,
+    staffEodReports,
     activatePaidPlan,
   } = useApp();
   const { setMode, caData, clinicData } = useWorkspaceMode();
 
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [staffInitialSubTab, setStaffInitialSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>('directory');
   const [tabHistory, setTabHistory] = useState<string[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
@@ -111,6 +116,14 @@ export function AdminDashboard() {
   }, [shop, mode, setMode]);
 
   const handleSelectTab = (next: string) => {
+    if (next === 'staff_ops') {
+      setStaffInitialSubTab('ops');
+      if (activeTab !== 'staff') {
+        setTabHistory((prev) => [...prev, activeTab]);
+        setActiveTab('staff');
+      }
+      return;
+    }
     if (next === activeTab) return;
     setTabHistory((prev) => [...prev, activeTab]);
     setActiveTab(next);
@@ -200,6 +213,15 @@ export function AdminDashboard() {
   const activeOpsCount =
     shopPurchaseOrders.filter((p) => p.status === 'ordered').length +
     shopWorkOrders.filter((w) => w.status !== 'completed').length;
+  const pendingStaffOpsCount = shop
+    ? leaveRequests.filter((r) => r.shopId === shop.id && r.status === 'pending').length +
+      regularizationRequests.filter((r) => r.shopId === shop.id && r.status === 'pending').length +
+      staffClaims.filter((c) => c.shopId === shop.id && c.status === 'pending').length
+    : 0;
+  const todayIso = todayISODate();
+  const todayEodCount = shop
+    ? staffEodReports.filter((e) => e.shopId === shop.id && e.date === todayIso).length
+    : 0;
 
   const retailNavItems: NavItem[] = [
     { id: 'overview', label: 'Overview', shortLabel: 'Home', icon: LayoutDashboard },
@@ -235,7 +257,13 @@ export function AdminDashboard() {
         ]
       : []),
     { id: 'sales', label: 'Daily Sales Log', shortLabel: 'Sales', icon: ClipboardList },
-    { id: 'staff', label: 'Staff & Payroll', shortLabel: 'Staff', icon: Users },
+    {
+      id: 'staff',
+      label: 'Staff & Payroll',
+      shortLabel: 'Staff',
+      icon: Users,
+      badgeCount: pendingStaffOpsCount,
+    },
     { id: 'profile', label: 'Company Profile', shortLabel: 'Settings', icon: Building2 },
   ];
 
@@ -379,6 +407,8 @@ export function AdminDashboard() {
                     invoices={shopInvoices}
                     staff={shopStaff}
                     attendance={shopAttendance}
+                    pendingOpsCount={pendingStaffOpsCount}
+                    todayEodCount={todayEodCount}
                     onNavigateTab={handleSelectTab}
                     onViewInvoice={setPreviewInvoice}
                   />
@@ -429,6 +459,7 @@ export function AdminDashboard() {
                     staff={shopStaff}
                     attendance={shopAttendance}
                     salarySlips={shopSalarySlips}
+                    initialSubTab={staffInitialSubTab}
                   />
                 )}
                 {activeTab === 'profile' && <AdminCompanyProfile shop={shop} />}

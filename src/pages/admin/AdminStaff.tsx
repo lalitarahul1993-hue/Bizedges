@@ -24,9 +24,16 @@ interface AdminStaffProps {
   staff: StaffMember[];
   attendance: AttendanceRecord[];
   salarySlips: SalarySlip[];
+  initialSubTab?: 'directory' | 'attendance' | 'payroll' | 'ops';
 }
 
-export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffProps) {
+export function AdminStaff({
+  shop,
+  staff,
+  attendance,
+  salarySlips,
+  initialSubTab = 'directory',
+}: AdminStaffProps) {
   const {
     addStaffMember,
     updateStaffMember,
@@ -39,7 +46,11 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
     staffClaims,
   } = useApp();
 
-  const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>('directory');
+  const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   const pendingOpsCount = useMemo(
     () =>
@@ -250,9 +261,28 @@ export function AdminStaff({ shop, staff, attendance, salarySlips }: AdminStaffP
 
   return (
     <div className="space-y-6">
+      {/* Pending Approvals Alert Strip */}
+      {pendingOpsCount > 0 && subTab !== 'ops' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-rose-900">
+            <ClipboardCheck className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              {pendingOpsCount} pending staff request{pendingOpsCount === 1 ? '' : 's'} waiting for your approval
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubTab('ops')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg whitespace-nowrap"
+          >
+            Review &amp; Accept / Decline
+          </button>
+        </div>
+      )}
+
       {/* Sub-Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('directory')}

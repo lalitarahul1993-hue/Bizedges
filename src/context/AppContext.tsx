@@ -38,6 +38,7 @@ import type {
   ClinicWorkspaceData,
 } from '../types/modes';
 import { PLAN_FEES } from '../data/demoData';
+import type { WorkforceCloudItem } from '../firebase';
 import {
   calcHoursBetween,
   calcLateMinutes,
@@ -66,6 +67,7 @@ interface PersistedState {
   staffTasks: StaffTask[];
   staffEodReports: StaffEodReport[];
   announcements: CompanyAnnouncement[];
+  activeStaffSync: { syncKey: string; ownerUid: string; shopId: string } | null;
   session: AuthSession | null;
 }
 
@@ -87,6 +89,7 @@ function buildEmptyState(): PersistedState {
     staffTasks: [],
     staffEodReports: [],
     announcements: [],
+    activeStaffSync: null,
     session: null,
   };
 }
@@ -120,6 +123,9 @@ function loadState(): PersistedState {
       staffTasks: Array.isArray(parsed.staffTasks) ? parsed.staffTasks : [],
       staffEodReports: Array.isArray(parsed.staffEodReports) ? parsed.staffEodReports : [],
       announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+      activeStaffSync: parsed.activeStaffSync?.syncKey && parsed.activeStaffSync?.shopId
+        ? parsed.activeStaffSync
+        : null,
       session: parsed.session ?? null,
     };
   } catch {
@@ -183,6 +189,7 @@ interface AppContextValue {
   staffTasks: StaffTask[];
   staffEodReports: StaffEodReport[];
   announcements: CompanyAnnouncement[];
+  activeStaffSync: { syncKey: string; ownerUid: string; shopId: string } | null;
   session: AuthSession | null;
   activeShop: Shop | null;
   activeStaff: StaffMember | null;
@@ -205,6 +212,8 @@ interface AppContextValue {
   setActiveSession: (session: AuthSession | null) => void;
   loginStaffFromCloud: (
     record: {
+      ownerUid?: string;
+      syncKey?: string;
       shopId: string;
       shopName: string;
       shopCategory: string;
@@ -233,6 +242,7 @@ interface AppContextValue {
     },
     enteredPassword: string
   ) => { ok: boolean; error?: string };
+  mergeWorkforceItems: (items: WorkforceCloudItem[]) => void;
   recoverPassword: (
     identifier: string,
     phone: string,
@@ -625,6 +635,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         staffTasks: payload.staffTasks ?? prev.staffTasks,
         staffEodReports: payload.staffEodReports ?? prev.staffEodReports,
         announcements: payload.announcements ?? prev.announcements,
+        activeStaffSync: prev.activeStaffSync,
         session: sessionOverride !== undefined ? sessionOverride : prev.session,
       };
     });
@@ -634,8 +645,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, session }));
   };
 
+  const mergeWorkforceItems = (items: WorkforceCloudItem[]) => {
+    if (!items || items.length === 0) return;
+    setState((prev) => {
+      const mergeList = <T extends { id: string }>(
+        existing: T[],
+        colName: WorkforceCloudItem['collection'],
+        preserve?: (remote: T, local?: T) => T
+      ): T[] => {
+        const relevant = items.filter((it) => it.collection === colName);
+        if (relevant.length === 0) return existing;
+        const map = new Map<string, T>(existing.map((e) => [e.id, e]));
+        let changed = false;
+        for (const it of relevant) {
+          const id = typeof it.data.id === 'string' && it.data.id ? it.data.id : it.itemId;
+          if (it.deleted) {
+            if (map.has(id)) {
+              map.delete(id);
+              changed = true;
+            }
+            continue;
+          }
+          const local = map.get(id);
+          const remoteRaw = { ...it.data, id } as unknown as T;
+          const merged = preserve ? preserve(remoteRaw, local) : remoteRaw;
+          if (!local || JSON.stringify(local) !== JSON.stringify(merged)) {
+            map.set(id, merged);
+            changed = true;
+          }
+        }
+        return changed ? Array.from(map.values()) : existing;
+      };
+
+      const nextLeaves = mergeList(prev.leaveRequests, 'leaveRequests');
+      const nextRegs = mergeList(prev.regularizationRequests, 'regularizationRequests');
+      const nextClaims = mergeList(prev.staffClaims, 'staffClaims');
+      const nextTasks = mergeList(prev.staffTasks, 'staffTasks');
+      const nextEods = mergeList(prev.staffEodReports, 'staffEodReports');
+      const nextAnnouncements = mergeList(prev.announcements, 'announcements');
+      const nextSlips = mergeList(prev.salarySlips, 'salarySlips');
+      const nextAttendance = mergeList<AttendanceRecord>(
+        prev.attendance,
+        'attendance',
+        (remote, local) => ({
+          ...remote,
+          checkInPhoto: remote.checkInPhoto || local?.checkInPhoto || '',
+          checkOutPhoto: remote.checkOutPhoto || local?.checkOutPhoto,
+        })
+      );
+
+      if (
+        nextLeaves === prev.leaveRequests &&
+        nextRegs === prev.regularizationRequests &&
+        nextClaims === prev.staffClaims &&
+        nextTasks === prev.staffTasks &&
+        nextEods === prev.staffEodReports &&
+        nextAnnouncements === prev.announcements &&
+        nextSlips === prev.salarySlips &&
+        nextAttendance === prev.attendance
+      ) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        leaveRequests: nextLeaves,
+        regularizationRequests: nextRegs,
+        staffClaims: nextClaims,
+        staffTasks: nextTasks,
+        staffEodReports: nextEods,
+        announcements: nextAnnouncements,
+        salarySlips: nextSlips,
+        attendance: nextAttendance,
+      };
+    });
+  };
+
   const loginStaffFromCloud = (
     record: {
+      ownerUid?: string;
+      syncKey?: string;
       shopId: string;
       shopName: string;
       shopCategory: string;
@@ -733,6 +822,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? prev.staff.map((st) => (st.id === hydratedStaff.id ? { ...st, ...hydratedStaff } : st))
         : [hydratedStaff, ...prev.staff],
       session,
+      activeStaffSync:
+        record.syncKey && /^[a-f0-9]{64}$/.test(record.syncKey) && record.ownerUid
+          ? { syncKey: record.syncKey, ownerUid: record.ownerUid, shopId: hydratedShop.id }
+          : prev.activeStaffSync,
     }));
 
     pushToast(`Signed in as ${hydratedStaff.name}`, 'success');
@@ -825,7 +918,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
-    setState((prev) => ({ ...prev, session: null }));
+    setState((prev) => ({ ...prev, session: null, activeStaffSync: null }));
     pushToast('Signed out cleanly', 'info');
   };
 
@@ -1802,6 +1895,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         staffTasks: state.staffTasks,
         staffEodReports: state.staffEodReports,
         announcements: state.announcements,
+        activeStaffSync: state.activeStaffSync,
         session: state.session,
         activeShop,
         activeStaff,
@@ -1812,6 +1906,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hydrateCloudState,
         setActiveSession,
         loginStaffFromCloud,
+        mergeWorkforceItems,
         recoverPassword,
         updateOwnerPassword,
         openShopAsOwner,

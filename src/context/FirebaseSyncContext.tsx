@@ -8,6 +8,7 @@ import {
   deleteStaffLoginCloud,
   ensureUserProfileDoc,
   formatFirebaseAuthError,
+  getOrCreateWorkforceChannel,
   isStandaloneTopWindow,
   loadUserCloudData,
   lookupStaffLoginCloud,
@@ -18,12 +19,15 @@ import {
   signInWithGoogleRedirectAuth,
   signOutFirebaseAuth,
   signUpWithEmailAuth,
+  subscribeWorkforceItems,
   toSafeDocId,
   upsertStaffLoginCloud,
+  upsertWorkforceItem,
   type BatchSyncItem,
   type CloudRecordCollection,
   type CloudRecordEntry,
   type FirebaseUser,
+  type WorkforceCollection,
 } from '../firebase';
 import { useApp } from './AppContext';
 import { useWorkspaceMode } from './WorkspaceModeContext';
@@ -203,10 +207,12 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     staffTasks,
     staffEodReports,
     announcements,
+    activeStaffSync,
     session,
     hydrateCloudState,
     setActiveSession,
     loginStaffFromCloud,
+    mergeWorkforceItems,
     logout,
     pushToast,
   } = useApp();
@@ -218,6 +224,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
   const [cloudError, setCloudError] = useState('');
   const [pendingGoogleRedirect, setPendingGoogleRedirect] = useState<PendingGoogleRedirect | null>(null);
+  const [ownerSyncKeys, setOwnerSyncKeys] = useState<Record<string, string>>({});
 
   // Keep latest local shops & session inside refs so async auth callbacks never read stale closures
   const shopsRef = useRef(shops);
@@ -235,6 +242,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const clinicTrackedRef = useRef(false);
   const hydratingRef = useRef(false);
   const debounceTimerRef = useRef<number | null>(null);
+  const wfKnownHashesRef = useRef<Map<string, string>>(new Map()); // `${shopId}::${col}::${id}` -> canonical hash or '__DELETED__'
+  const wfItemSnapshotRef = useRef<Map<string, { col: WorkforceCollection; rawId: string; staffId: string; shopId: string }>>(new Map());
+  const wfReadyChannelsRef = useRef<Set<string>>(new Set());
+  const wfSuppressPushUntilRef = useRef<number>(0);
 
   const clearPendingGoogleRedirect = useCallback(() => {
     setPendingGoogleRedirect(null);
@@ -498,6 +509,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         hydrateInFlightRef.current = null;
         caTrackedRef.current = false;
         clinicTrackedRef.current = false;
+        setOwnerSyncKeys({});
         setCloudStatus('idle');
         setCloudError('');
         setAuthReady(true);
@@ -589,8 +601,37 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     };
   }, [authReady, firebaseUser, mode, buildLocalRecordMap]);
 
+  // Ensure every owner shop has a real-time workforce syncKey channel
+  useEffect(() => {
+    if (!authReady || !firebaseUser || shops.length === 0) return;
+    if (initialLoadedUidRef.current !== firebaseUser.uid) return;
+    let cancelled = false;
+
+    void (async () => {
+      const updates: Record<string, string> = {};
+      for (const s of shops) {
+        if (ownerSyncKeys[s.id]) continue;
+        try {
+          const key = await getOrCreateWorkforceChannel(firebaseUser, s.id);
+          if (!cancelled && key) {
+            updates[s.id] = key;
+          }
+        } catch (err) {
+          console.warn('Could not initialize workforce channel for shop:', s.id, err);
+        }
+      }
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setOwnerSyncKeys((prev) => ({ ...prev, ...updates }));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, shops, ownerSyncKeys]);
+
   // Sync owner's staff login lookup entries to /staffLogins/{sha256(loginId::password)}
-  // so added staff members can sign in from their own phone or any other browser.
+  // including each shop's syncKey so staff can sign in and sync live from any phone or browser.
   useEffect(() => {
     if (!authReady || !firebaseUser || hydratingRef.current) return;
     if (initialLoadedUidRef.current !== firebaseUser.uid) return;
@@ -632,6 +673,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             lateGraceMinutes: member.lateGraceMinutes ?? 0,
             latePenaltyAmount: member.latePenaltyAmount ?? 0,
             overtimeRatePerHour: member.overtimeRatePerHour ?? 0,
+            syncKey: ownerSyncKeys[parentShop.id] || '',
           };
           const hash = JSON.stringify(payload);
           nextKeys.set(credKey, hash);
@@ -653,7 +695,174 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [authReady, firebaseUser, staff, shops]);
+  }, [authReady, firebaseUser, staff, shops, ownerSyncKeys]);
+
+  // Real-time bidirectional subscription on /workforce/{syncKey}/items for both Admin and Staff
+  const activeChannelKey =
+    firebaseUser && session?.role === 'admin' && session.shopId && ownerSyncKeys[session.shopId]
+      ? `${session.shopId}::${ownerSyncKeys[session.shopId]}::${firebaseUser.uid}::admin`
+      : !firebaseUser && session?.role === 'staff' && activeStaffSync?.syncKey && activeStaffSync.shopId
+      ? `${activeStaffSync.shopId}::${activeStaffSync.syncKey}::${activeStaffSync.ownerUid}::staff`
+      : '';
+
+  useEffect(() => {
+    if (!activeChannelKey) return;
+    const [shopId, syncKey] = activeChannelKey.split('::');
+    if (!shopId || !syncKey) return;
+
+    const unsub = subscribeWorkforceItems(
+      syncKey,
+      shopId,
+      (items) => {
+        const nextKnown = new Map(wfKnownHashesRef.current);
+        const nextMeta = new Map(wfItemSnapshotRef.current);
+        for (const it of items) {
+          const rawId = typeof it.data.id === 'string' && it.data.id ? it.data.id : it.itemId;
+          const mapKey = `${shopId}::${it.collection}::${rawId}`;
+          if (it.deleted) {
+            nextKnown.set(mapKey, '__DELETED__');
+            nextMeta.delete(mapKey);
+          } else {
+            const sanitized = sanitizeForFirestore({ ...it.data, id: rawId }) as Record<string, unknown>;
+            nextKnown.set(mapKey, JSON.stringify(sanitized));
+            nextMeta.set(mapKey, {
+              col: it.collection,
+              rawId,
+              staffId: it.staffId,
+              shopId,
+            });
+          }
+        }
+        wfKnownHashesRef.current = nextKnown;
+        wfItemSnapshotRef.current = nextMeta;
+        wfReadyChannelsRef.current.add(activeChannelKey);
+        wfSuppressPushUntilRef.current = Date.now() + 250;
+        mergeWorkforceItems(items);
+      },
+      (err) => {
+        console.warn('Workforce realtime subscription error:', err);
+      }
+    );
+
+    return () => {
+      unsub();
+    };
+  }, [activeChannelKey, mergeWorkforceItems]);
+
+  // Push local workforce changes (leaves, claims, regularizations, tasks, EODs, notices, attendance, salary slips)
+  // straight to the shared real-time channel so the other device receives them immediately.
+  useEffect(() => {
+    if (!activeChannelKey) return;
+    if (!wfReadyChannelsRef.current.has(activeChannelKey)) return;
+
+    const [shopId, syncKey, ownerUid, roleStr] = activeChannelKey.split('::');
+    const role = roleStr === 'admin' ? 'admin' : 'staff';
+    const currentStaffId = role === 'staff' ? session?.userId || '' : '';
+
+    const delay = Math.max(350, wfSuppressPushUntilRef.current - Date.now());
+    const timer = window.setTimeout(async () => {
+      const localMap = new Map<
+        string,
+        { col: WorkforceCollection; rawId: string; staffId: string; data: Record<string, unknown>; hash: string }
+      >();
+
+      const addCol = (
+        col: WorkforceCollection,
+        list: Array<{ id: string; shopId?: string; staffId?: string; assignedToStaffId?: string }>,
+        staffOwnedFilter = false
+      ) => {
+        if (role === 'staff' && col === 'salarySlips') return;
+        for (const item of list) {
+          if (!item?.id || item.shopId !== shopId) continue;
+          const itemStaffId =
+            item.staffId || item.assignedToStaffId || (role === 'staff' ? currentStaffId : '');
+          if (role === 'staff' && staffOwnedFilter && itemStaffId !== currentStaffId) continue;
+          const sanitized = sanitizeForFirestore(item) as Record<string, unknown>;
+          const hash = JSON.stringify(sanitized);
+          localMap.set(`${shopId}::${col}::${item.id}`, {
+            col,
+            rawId: item.id,
+            staffId: itemStaffId,
+            data: sanitized,
+            hash,
+          });
+        }
+      };
+
+      addCol('leaveRequests', leaveRequests, true);
+      addCol('regularizationRequests', regularizationRequests, true);
+      addCol('staffClaims', staffClaims, true);
+      addCol('staffTasks', staffTasks, true);
+      addCol('staffEodReports', staffEodReports, true);
+      addCol('attendance', attendance, true);
+      addCol('announcements', announcements, false);
+      if (role === 'admin') {
+        addCol('salarySlips', salarySlips, false);
+      }
+
+      // 1. Upsert created or modified records
+      for (const [mapKey, entry] of localMap.entries()) {
+        const knownHash = wfKnownHashesRef.current.get(mapKey);
+        if (knownHash === entry.hash) continue;
+        wfKnownHashesRef.current.set(mapKey, entry.hash);
+        wfItemSnapshotRef.current.set(mapKey, {
+          col: entry.col,
+          rawId: entry.rawId,
+          staffId: entry.staffId,
+          shopId,
+        });
+        await upsertWorkforceItem({
+          syncKey,
+          ownerUid,
+          shopId,
+          staffId: entry.staffId,
+          collection: entry.col,
+          rawId: entry.rawId,
+          data: entry.data,
+          updatedByRole: role,
+          deleted: false,
+        });
+      }
+
+      // 2. Soft-delete records removed locally (only records allowed for this role)
+      for (const [mapKey, meta] of Array.from(wfItemSnapshotRef.current.entries())) {
+        if (meta.shopId !== shopId) continue;
+        if (localMap.has(mapKey)) continue;
+        if (role === 'staff') {
+          if (meta.col === 'salarySlips') continue;
+          if (meta.col !== 'announcements' && meta.staffId !== currentStaffId) continue;
+          // Staff should only soft-delete announcements they actually authored
+          if (meta.col === 'announcements') continue;
+        }
+        wfKnownHashesRef.current.set(mapKey, '__DELETED__');
+        wfItemSnapshotRef.current.delete(mapKey);
+        await upsertWorkforceItem({
+          syncKey,
+          ownerUid,
+          shopId,
+          staffId: meta.staffId,
+          collection: meta.col,
+          rawId: meta.rawId,
+          data: { id: meta.rawId },
+          updatedByRole: role,
+          deleted: true,
+        });
+      }
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeChannelKey,
+    session?.userId,
+    leaveRequests,
+    regularizationRequests,
+    staffClaims,
+    staffTasks,
+    staffEodReports,
+    announcements,
+    attendance,
+    salarySlips,
+  ]);
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -741,6 +950,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       // ignore sign-out error
     }
     syncedStaffKeysRef.current = new Map();
+    wfKnownHashesRef.current = new Map();
+    wfItemSnapshotRef.current = new Map();
+    wfReadyChannelsRef.current = new Set();
+    setOwnerSyncKeys({});
     logout();
   }, [logout]);
 

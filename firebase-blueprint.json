@@ -84,7 +84,8 @@
             "staffClaims",
             "staffTasks",
             "staffEodReports",
-            "announcements"
+            "announcements",
+            "workforceChannels"
           ]
         },
         "data": {
@@ -140,6 +141,7 @@
         "lateGraceMinutes": { "type": "number" },
         "latePenaltyAmount": { "type": "number" },
         "overtimeRatePerHour": { "type": "number" },
+        "syncKey": { "type": "string", "maxLength": 64 },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -159,6 +161,50 @@
         "shiftCheckIn", "shiftCheckOut", "lateGraceMinutes", "latePenaltyAmount",
         "overtimeRatePerHour", "createdAt", "updatedAt"
       ]
+    },
+    "WorkforceChannel": {
+      "title": "WorkforceChannel",
+      "description": "Per-shop real-time Staff-Admin sync channel root stored at workforce/{syncKey}.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "shopId", "createdAt"]
+    },
+    "WorkforceItem": {
+      "title": "WorkforceItem",
+      "description": "Synced leave request, regularization, claim, task, EOD report, notice, attendance log, or salary slip under workforce/{syncKey}/items/{itemId}.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "maxLength": 120 },
+        "staffId": { "type": "string", "maxLength": 120 },
+        "collection": {
+          "type": "string",
+          "enum": [
+            "leaveRequests",
+            "regularizationRequests",
+            "staffClaims",
+            "staffTasks",
+            "staffEodReports",
+            "announcements",
+            "attendance",
+            "salarySlips"
+          ]
+        },
+        "itemId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "data": { "type": "object" },
+        "updatedByRole": { "type": "string", "enum": ["admin", "staff"] },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "shopId", "staffId", "collection", "itemId",
+        "data", "updatedByRole", "deleted", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -173,6 +219,14 @@
     "/staffLogins/{credentialKey}": {
       "schema": { "$ref": "#/entities/StaffLoginEntry" },
       "description": "SHA-256 keyed cross-device staff sign-in records. Single-doc get only; list disabled; owner-only writes."
+    },
+    "/workforce/{syncKey}": {
+      "schema": { "$ref": "#/entities/WorkforceChannel" },
+      "description": "256-bit capability-keyed sync channel linking owner and authenticated staff devices."
+    },
+    "/workforce/{syncKey}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/WorkforceItem" },
+      "description": "Real-time bidirectional workforce items (leaves, regularizations, claims, tasks, EOD reports, notices, attendance, salary slips)."
     }
   }
 }

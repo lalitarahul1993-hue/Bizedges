@@ -21,6 +21,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -131,7 +132,8 @@ export type CloudRecordCollection =
   | 'staffClaims'
   | 'staffTasks'
   | 'staffEodReports'
-  | 'announcements';
+  | 'announcements'
+  | 'workforceChannels';
 
 export interface CloudUserProfile {
   ownerId: string;
@@ -441,6 +443,7 @@ export interface StaffCloudLoginRecord {
   lateGraceMinutes: number;
   latePenaltyAmount: number;
   overtimeRatePerHour: number;
+  syncKey?: string;
 }
 
 /**
@@ -493,6 +496,7 @@ export async function upsertStaffLoginCloud(
     lateGraceMinutes: Math.max(0, Number(record.lateGraceMinutes) || 0),
     latePenaltyAmount: Math.max(0, Number(record.latePenaltyAmount) || 0),
     overtimeRatePerHour: Math.max(0, Number(record.overtimeRatePerHour) || 0),
+    syncKey: typeof record.syncKey === 'string' && /^[a-f0-9]{64}$/.test(record.syncKey) ? record.syncKey : '',
     updatedAt: serverTimestamp(),
   };
 
@@ -557,10 +561,199 @@ export async function lookupStaffLoginCloud(
       lateGraceMinutes: Number(d.lateGraceMinutes) || 0,
       latePenaltyAmount: Number(d.latePenaltyAmount) || 0,
       overtimeRatePerHour: Number(d.overtimeRatePerHour) || 0,
+      syncKey: typeof d.syncKey === 'string' && /^[a-f0-9]{64}$/.test(d.syncKey) ? d.syncKey : '',
     };
   } catch {
     return null;
   }
+}
+
+export type WorkforceCollection =
+  | 'leaveRequests'
+  | 'regularizationRequests'
+  | 'staffClaims'
+  | 'staffTasks'
+  | 'staffEodReports'
+  | 'announcements'
+  | 'attendance'
+  | 'salarySlips';
+
+export interface WorkforceCloudItem {
+  ownerUid: string;
+  shopId: string;
+  staffId: string;
+  collection: WorkforceCollection;
+  itemId: string;
+  data: Record<string, unknown>;
+  updatedByRole: 'admin' | 'staff';
+  deleted: boolean;
+  updatedAtMs: number;
+}
+
+export function generateRandomSyncKey(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function getOrCreateWorkforceChannel(
+  user: User,
+  shopId: string
+): Promise<string> {
+  const safeDocId = toSafeDocId('workforceChannels', shopId);
+  const channelRecRef = doc(db, 'users', user.uid, 'records', safeDocId);
+  let syncKey = '';
+
+  try {
+    const recSnap = await getDoc(channelRecRef);
+    if (recSnap.exists()) {
+      const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
+      if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
+        syncKey = existingData.syncKey;
+      }
+    }
+  } catch {
+    // Will generate below if unreadable
+  }
+
+  if (!syncKey) {
+    syncKey = generateRandomSyncKey();
+    // Ensure parent profile doc exists before writing subcollection record
+    const parentRef = doc(db, 'users', user.uid);
+    const parentSnap = await getDoc(parentRef);
+    const batch = writeBatch(db);
+    if (!parentSnap.exists()) {
+      const safeEmail = (user.email || '').trim().slice(0, 254);
+      const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
+      batch.set(parentRef, {
+        ownerId: user.uid,
+        email: safeEmail,
+        displayName: safeName,
+        workspaceMode: 'retail_factory',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.set(channelRecRef, {
+      ownerId: user.uid,
+      collection: 'workforceChannels',
+      data: { shopId: shopId.slice(0, 120), syncKey },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  // Ensure the shared /workforce/{syncKey} root metadata doc exists
+  const wfRef = doc(db, 'workforce', syncKey);
+  try {
+    const wfSnap = await getDoc(wfRef);
+    if (!wfSnap.exists()) {
+      await setDoc(wfRef, {
+        ownerUid: user.uid,
+        shopId: shopId.slice(0, 120),
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `workforce/${syncKey}`);
+  }
+
+  return syncKey;
+}
+
+export async function upsertWorkforceItem(params: {
+  syncKey: string;
+  ownerUid: string;
+  shopId: string;
+  staffId: string;
+  collection: WorkforceCollection;
+  rawId: string;
+  data: Record<string, unknown>;
+  updatedByRole: 'admin' | 'staff';
+  deleted?: boolean;
+}): Promise<void> {
+  const { syncKey, ownerUid, shopId, staffId, collection: col, rawId, data, updatedByRole, deleted = false } = params;
+  if (!/^[a-f0-9]{64}$/.test(syncKey)) return;
+
+  const itemId = toSafeDocId(col, rawId);
+  const ref = doc(db, 'workforce', syncKey, 'items', itemId);
+  const sanitized = sanitizeForFirestore(data) as Record<string, unknown>;
+  const boundedEntries = Object.entries(sanitized).slice(0, 44);
+  const boundedData = Object.fromEntries(boundedEntries);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerUid,
+        shopId: shopId.slice(0, 120),
+        staffId: (staffId || '').slice(0, 120),
+        collection: col,
+        itemId,
+        data: boundedData,
+        updatedByRole,
+        deleted,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        staffId: (staffId || '').slice(0, 120),
+        data: boundedData,
+        updatedByRole,
+        deleted,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    console.warn('Workforce sync write failed:', itemId, error);
+  }
+}
+
+export function subscribeWorkforceItems(
+  syncKey: string,
+  shopId: string,
+  onItems: (items: WorkforceCloudItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!/^[a-f0-9]{64}$/.test(syncKey) || !shopId) {
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'workforce', syncKey, 'items'),
+    where('shopId', '==', shopId),
+    limit(500)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: WorkforceCloudItem[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.collection === 'string' && d.data && typeof d.data === 'object') {
+          const updatedAt = d.updatedAt as { toMillis?: () => number } | undefined;
+          items.push({
+            ownerUid: String(d.ownerUid || ''),
+            shopId: String(d.shopId || ''),
+            staffId: String(d.staffId || ''),
+            collection: d.collection as WorkforceCollection,
+            itemId: String(d.itemId || docSnap.id),
+            data: d.data as Record<string, unknown>,
+            updatedByRole: d.updatedByRole === 'admin' ? 'admin' : 'staff',
+            deleted: Boolean(d.deleted),
+            updatedAtMs: typeof updatedAt?.toMillis === 'function' ? updatedAt.toMillis() : 0,
+          });
+        }
+      });
+      onItems(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
 }
 
 export async function signUpWithEmailAuth(

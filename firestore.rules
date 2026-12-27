@@ -73,7 +73,21 @@ service cloud.firestore {
         'staffClaims',
         'staffTasks',
         'staffEodReports',
-        'announcements'
+        'announcements',
+        'workforceChannels'
+      ];
+    }
+
+    function isAllowedWorkforceCollection(col) {
+      return col is string && col in [
+        'leaveRequests',
+        'regularizationRequests',
+        'staffClaims',
+        'staffTasks',
+        'staffEodReports',
+        'announcements',
+        'attendance',
+        'salarySlips'
       ];
     }
 
@@ -132,6 +146,31 @@ service cloud.firestore {
         && data.lateGraceMinutes is number && data.lateGraceMinutes >= 0
         && data.latePenaltyAmount is number && data.latePenaltyAmount >= 0
         && data.overtimeRatePerHour is number && data.overtimeRatePerHour >= 0
+        && (!('syncKey' in data) || data.syncKey == '' || isValidCredentialKey(data.syncKey))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkforceChannel(data) {
+      return data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.shopId is string && data.shopId.size() >= 1 && data.shopId.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkforceItem(data) {
+      return data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.shopId is string && data.shopId.size() >= 1 && data.shopId.size() <= 120
+        && data.staffId is string && data.staffId.size() <= 120
+        && isAllowedWorkforceCollection(data.collection)
+        && data.itemId is string && isValidId(data.itemId)
+        && data.data is map
+        && data.data.size() <= 45
+        && !('ownerPassword' in data.data)
+        && data.updatedByRole is string && data.updatedByRole in ['admin', 'staff']
+        && data.deleted is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -242,7 +281,7 @@ service cloud.firestore {
           'shopInvoiceFooter', 'staffId', 'staffName', 'staffPhone', 'roleTitle',
           'department', 'loginId', 'monthlySalary', 'joinedDate', 'staffStatus',
           'shiftCheckIn', 'shiftCheckOut', 'lateGraceMinutes', 'latePenaltyAmount',
-          'overtimeRatePerHour', 'createdAt', 'updatedAt'
+          'overtimeRatePerHour', 'syncKey', 'createdAt', 'updatedAt'
         ])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -261,13 +300,81 @@ service cloud.firestore {
             'shopInvoiceFooter', 'staffId', 'staffName', 'staffPhone', 'roleTitle',
             'department', 'loginId', 'monthlySalary', 'joinedDate', 'staffStatus',
             'shiftCheckIn', 'shiftCheckOut', 'lateGraceMinutes', 'latePenaltyAmount',
-            'overtimeRatePerHour', 'updatedAt'
+            'overtimeRatePerHour', 'syncKey', 'updatedAt'
           ])
         );
 
       allow delete: if isSignedIn()
         && isValidCredentialKey(credentialKey)
         && existing().ownerUid == request.auth.uid;
+    }
+
+    // --- Cross-Device Workforce Real-Time Sync Channel (256-bit Capability Key) ---
+    match /workforce/{syncKey} {
+      allow list: if false;
+      allow get: if isValidCredentialKey(syncKey);
+
+      allow create: if isSignedIn()
+        && isValidCredentialKey(syncKey)
+        && isValidWorkforceChannel(incoming())
+        && incoming().keys().hasAll(['ownerUid', 'shopId', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerUid', 'shopId', 'createdAt'])
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidCredentialKey(syncKey)
+        && existing().ownerUid == request.auth.uid;
+
+      match /items/{itemId} {
+        allow get: if isValidCredentialKey(syncKey) && isValidId(itemId);
+
+        allow list: if isValidCredentialKey(syncKey)
+          && existing().shopId is string
+          && existing().shopId.size() >= 1;
+
+        allow create: if isValidCredentialKey(syncKey)
+          && isValidId(itemId)
+          && isValidWorkforceItem(incoming())
+          && incoming().itemId == itemId
+          && incoming().keys().hasAll([
+            'ownerUid', 'shopId', 'staffId', 'collection', 'itemId',
+            'data', 'updatedByRole', 'deleted', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerUid', 'shopId', 'staffId', 'collection', 'itemId',
+            'data', 'updatedByRole', 'deleted', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/workforce/$(syncKey))
+          && incoming().ownerUid == get(/databases/$(database)/documents/workforce/$(syncKey)).data.ownerUid
+          && incoming().shopId == get(/databases/$(database)/documents/workforce/$(syncKey)).data.shopId;
+
+        allow update: if isValidCredentialKey(syncKey)
+          && isValidId(itemId)
+          && isValidWorkforceItem(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().shopId == existing().shopId
+          && incoming().collection == existing().collection
+          && incoming().itemId == existing().itemId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'staffId', 'data', 'updatedByRole', 'deleted', 'updatedAt'
+            ])
+          )
+          && exists(/databases/$(database)/documents/workforce/$(syncKey))
+          && incoming().ownerUid == get(/databases/$(database)/documents/workforce/$(syncKey)).data.ownerUid
+          && incoming().shopId == get(/databases/$(database)/documents/workforce/$(syncKey)).data.shopId;
+
+        allow delete: if isSignedIn()
+          && isValidCredentialKey(syncKey)
+          && isValidId(itemId)
+          && existing().ownerUid == request.auth.uid;
+      }
     }
   }
 }

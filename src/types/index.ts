@@ -424,6 +424,8 @@ export interface CompanyAnnouncement {
   message: string;
   category: AnnouncementCategory;
   date: string; // YYYY-MM-DD
+  postedBy?: string;
+  postedByRole?: 'admin' | 'staff';
   readByStaffIds: string[];
   createdAt: string; // YYYY-MM-DD
 }

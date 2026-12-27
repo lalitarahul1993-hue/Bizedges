@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  ClipboardCheck,
   IndianRupee,
   Package,
   Receipt,
@@ -16,6 +17,8 @@ interface AdminOverviewProps {
   invoices: Invoice[];
   staff: StaffMember[];
   attendance: AttendanceRecord[];
+  pendingOpsCount?: number;
+  todayEodCount?: number;
   onNavigateTab: (tab: string) => void;
   onViewInvoice: (invoice: Invoice) => void;
 }
@@ -25,6 +28,8 @@ export function AdminOverview({
   invoices,
   staff,
   attendance,
+  pendingOpsCount = 0,
+  todayEodCount = 0,
   onNavigateTab,
   onViewInvoice,
 }: AdminOverviewProps) {
@@ -73,6 +78,35 @@ export function AdminOverview({
 
   return (
     <div className="space-y-6">
+      {(pendingOpsCount > 0 || todayEodCount > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs text-amber-950">
+            <ClipboardCheck className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              {pendingOpsCount > 0 && (
+                <strong>
+                  {pendingOpsCount} pending staff request{pendingOpsCount === 1 ? '' : 's'} (leave / attendance / advance)
+                </strong>
+              )}
+              {pendingOpsCount > 0 && todayEodCount > 0 && ' · '}
+              {todayEodCount > 0 && (
+                <span>
+                  {todayEodCount} EOD report{todayEodCount === 1 ? '' : 's'} submitted today
+                </span>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('staff_ops')}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg whitespace-nowrap"
+          >
+            Review &amp; Approve
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
