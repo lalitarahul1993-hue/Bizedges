@@ -203,7 +203,7 @@ interface AppContextValue {
   ) => { ok: boolean; error?: string; role?: AuthSession['role'] };
   registerShopAndLogin: (
     input: AddShopInput,
-    options?: { skipPasswordStorage?: boolean }
+    options?: { skipPasswordStorage?: boolean; paymentId?: string }
   ) => { ok: boolean; shop?: Shop; error?: string };
   hydrateCloudState: (
     payload: Partial<Omit<PersistedState, 'session'>>,
@@ -498,6 +498,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       plan: input.plan,
       monthlyFee: PLAN_FEES[input.plan],
       status: 'active',
+      paymentStatus: isFreeTrial ? 'trial' : 'paid',
       createdAt: todayISODate(),
       expiryDate: isFreeTrial ? offsetISODate(7) : offsetISODate(30),
       trialEndsAt: isFreeTrial
@@ -519,10 +520,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const registerShopAndLogin = (
     input: AddShopInput,
-    options?: { skipPasswordStorage?: boolean }
+    options?: { skipPasswordStorage?: boolean; paymentId?: string }
   ): { ok: boolean; shop?: Shop; error?: string } => {
     const cleanEmail = input.ownerEmail.trim().toLowerCase();
     const skipPasswordStorage = Boolean(options?.skipPasswordStorage);
+    const verifiedPaymentId = options?.paymentId?.trim() || undefined;
     if (!input.name.trim() || !input.ownerName.trim() || !cleanEmail || !input.phone.trim()) {
       return { ok: false, error: 'Please fill in all required shop and owner fields.' };
     }
@@ -537,6 +539,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const isFreeTrial = input.plan === 'free_trial';
+    const isPaidAlready = !isFreeTrial && Boolean(verifiedPaymentId);
+    const isPendingPayment = !isFreeTrial && !isPaidAlready;
+
     const newShop: Shop = {
       id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: input.name.trim(),
@@ -547,15 +552,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       category: input.category,
       plan: input.plan,
       monthlyFee: PLAN_FEES[input.plan],
-      status: 'active',
+      status: isPendingPayment ? 'suspended' : 'active',
+      paymentStatus: isFreeTrial ? 'trial' : isPaidAlready ? 'paid' : 'pending',
       createdAt: todayISODate(),
-      expiryDate: isFreeTrial ? offsetISODate(7) : offsetISODate(30),
+      expiryDate: isFreeTrial
+        ? offsetISODate(7)
+        : isPaidAlready
+          ? offsetISODate(30)
+          : todayISODate(),
       trialEndsAt: isFreeTrial
         ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
         : undefined,
       gstin: (input.gstin || '').trim().toUpperCase(),
       address: input.address.trim() || 'Main Market Road, India',
       invoiceFooter: `Thank you for shopping at ${input.name.trim()}. Visit again!`,
+      ...(verifiedPaymentId
+        ? {
+            lastPaymentId: verifiedPaymentId,
+            lastPaymentAt: new Date().toISOString(),
+          }
+        : {}),
     };
 
     const session: AuthSession = {
@@ -574,8 +590,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pushToast(
       isFreeTrial
         ? `Welcome to Royal BizEdge, ${newShop.name}! Your 1-Week Free Trial is active until ${newShop.expiryDate}.`
-        : `Welcome to Royal BizEdge, ${newShop.name}! Full services unlocked.`,
-      'success'
+        : isPaidAlready
+          ? `Welcome to Royal BizEdge, ${newShop.name}! Payment confirmed (${verifiedPaymentId}).`
+          : `Account created for ${newShop.name}. Complete payment to unlock your dashboard.`,
+      isPendingPayment ? 'info' : 'success'
     );
     return { ok: true, shop: newShop };
   };
@@ -983,6 +1001,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             expiryDate: offsetISODate(7),
             trialEndsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
             status: 'active',
+            paymentStatus: 'trial',
           };
         }
         return {
@@ -992,6 +1011,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           expiryDate: s.plan === 'free_trial' ? offsetISODate(30) : s.expiryDate,
           trialEndsAt: undefined,
           status: 'active',
+          paymentStatus: 'paid',
         };
       }),
     }));
@@ -1019,6 +1039,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               expiryDate: offsetISODate(30),
               trialEndsAt: undefined,
               status: 'active',
+              paymentStatus: 'paid',
               ...(paymentId
                 ? {
                     lastPaymentId: paymentId,

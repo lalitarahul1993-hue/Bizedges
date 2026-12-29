@@ -36,8 +36,7 @@ import { LoginModal } from '../components/LoginModal';
 import { BrandLogo } from '../components/BrandLogo';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { useApp } from '../context/AppContext';
-
-const RAZORPAY_STORAGE_KEY = 'royal_bizedge_last_payment';
+import { launchRazorpayCheckout } from '../utils/razorpay';
 
 interface PaymentFeedbackState {
   status: 'success' | 'error';
@@ -239,12 +238,14 @@ export function LandingPage() {
     plan: PlanId;
     category: BusinessCategory;
     googleUser?: { email: string; displayName?: string } | null;
+    paidPayment?: { planId: Exclude<PlanId, 'free_trial'>; paymentId: string } | null;
   }>({
     open: false,
     tab: 'trial',
     plan: 'growth',
     category: 'Kirana & General Store',
     googleUser: null,
+    paidPayment: null,
   });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [heroTilt, setHeroTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
@@ -274,9 +275,10 @@ export function LandingPage() {
   const openModal = (
     tab: 'login' | 'trial',
     plan: PlanId = 'growth',
-    category: BusinessCategory = 'Kirana & General Store'
+    category: BusinessCategory = 'Kirana & General Store',
+    paidPayment: { planId: Exclude<PlanId, 'free_trial'>; paymentId: string } | null = null
   ) => {
-    setModalState({ open: true, tab, plan, category, googleUser: null });
+    setModalState({ open: true, tab, plan, category, googleUser: null, paidPayment });
   };
 
   const handleRazorpayCheckout = (plan: (typeof SUBSCRIPTION_PLANS)[number]) => {
@@ -286,142 +288,56 @@ export function LandingPage() {
     }
 
     const paidPlanId = plan.id;
-    const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID?.trim();
-
-    if (!razorpayKey) {
-      const msg =
-        'Payment gateway key (VITE_RAZORPAY_KEY_ID) is not configured yet. Please add your Razorpay Key ID in environment variables and try again.';
-      setPaymentFeedback({
-        status: 'error',
-        planId: paidPlanId,
-        planName: plan.name,
-        amountInr: plan.priceMonthly,
-        message: msg,
-      });
-      pushToast('Razorpay key missing — payment could not be started.', 'error');
-      return;
-    }
-
-    if (!window.Razorpay) {
-      const msg =
-        'Unable to load Razorpay Checkout right now. Please check your internet connection or disable ad-blockers and try again.';
-      setPaymentFeedback({
-        status: 'error',
-        planId: paidPlanId,
-        planName: plan.name,
-        amountInr: plan.priceMonthly,
-        message: msg,
-      });
-      pushToast('Razorpay checkout script failed to load.', 'error');
-      return;
-    }
-
-    const amountInPaise = Math.round(plan.priceMonthly * 100);
     setProcessingPlanId(paidPlanId);
 
-    try {
-      const rzp = new window.Razorpay({
-        key: razorpayKey,
-        amount: amountInPaise,
-        currency: 'INR',
-        name: 'Royal BizEdge',
-        description: `${plan.name} Plan — Monthly Subscription (₹${plan.priceMonthly})`,
-        prefill: activeShop
-          ? {
-              name: activeShop.ownerName,
-              email: activeShop.ownerEmail,
-              contact: activeShop.phone,
-            }
-          : undefined,
-        notes: {
+    const res = launchRazorpayCheckout({
+      plan,
+      shop: activeShop,
+      onSuccess: (paymentId) => {
+        setProcessingPlanId(null);
+        if (activeShop) {
+          activatePaidPlan(activeShop.id, paidPlanId, paymentId);
+        } else {
+          pushToast(`Payment successful! ID: ${paymentId}`, 'success');
+        }
+        setPaymentFeedback({
+          status: 'success',
           planId: paidPlanId,
           planName: plan.name,
-          amountInr: String(plan.priceMonthly),
-          ...(activeShop ? { shopId: activeShop.id } : {}),
-        },
-        theme: {
-          color: '#0EA5E9',
-        },
-        modal: {
-          escape: true,
-          backdropclose: false,
-          ondismiss: () => {
-            setProcessingPlanId(null);
-            setPaymentFeedback({
-              status: 'error',
-              planId: paidPlanId,
-              planName: plan.name,
-              amountInr: plan.priceMonthly,
-              message:
-                'Payment popup was closed before completion. No amount was deducted and your plan was not changed.',
-            });
-            pushToast('Payment cancelled.', 'info');
-          },
-        },
-        handler: (response) => {
-          setProcessingPlanId(null);
-          const paymentId = response.razorpay_payment_id;
-          const paymentRecord = {
-            planId: paidPlanId,
-            planName: plan.name,
-            amountInr: plan.priceMonthly,
-            paymentId,
-            paidAt: new Date().toISOString(),
-            shopId: activeShop?.id || null,
-          };
-
-          try {
-            window.localStorage.setItem(RAZORPAY_STORAGE_KEY, JSON.stringify(paymentRecord));
-          } catch {
-            // Ignore localStorage quota/privacy errors gracefully
-          }
-
-          if (activeShop) {
-            activatePaidPlan(activeShop.id, paidPlanId, paymentId);
-          } else {
-            pushToast(`Payment successful! ID: ${paymentId}`, 'success');
-          }
-
-          setPaymentFeedback({
-            status: 'success',
-            planId: paidPlanId,
-            planName: plan.name,
-            amountInr: plan.priceMonthly,
-            paymentId,
-            savedToAccount: Boolean(activeShop),
-            message: activeShop
-              ? `Your ${plan.name} Plan is now active and saved to your account.`
-              : `Your ${plan.name} Plan payment is recorded. Sign in or create your workspace to start using your plan immediately.`,
-          });
-        },
-      });
-
-      rzp.on('payment.failed', (failure) => {
+          amountInr: plan.priceMonthly,
+          paymentId,
+          savedToAccount: Boolean(activeShop),
+          message: activeShop
+            ? `Your ${plan.name} Plan is now active and saved to your account.`
+            : `Your ${plan.name} Plan payment is recorded. Create your workspace below to unlock your dashboard immediately.`,
+        });
+      },
+      onCancel: (msg) => {
         setProcessingPlanId(null);
-        const desc =
-          failure?.error?.description ||
-          'The payment could not be completed. Please try again or use another payment method.';
         setPaymentFeedback({
           status: 'error',
           planId: paidPlanId,
           planName: plan.name,
           amountInr: plan.priceMonthly,
-          message: desc,
+          message: msg,
         });
-        pushToast(`Payment failed: ${desc}`, 'error');
-      });
+        pushToast('Payment cancelled.', 'info');
+      },
+      onError: (msg) => {
+        setProcessingPlanId(null);
+        setPaymentFeedback({
+          status: 'error',
+          planId: paidPlanId,
+          planName: plan.name,
+          amountInr: plan.priceMonthly,
+          message: msg,
+        });
+        pushToast(msg, 'error');
+      },
+    });
 
-      rzp.open();
-    } catch {
+    if (!res.started) {
       setProcessingPlanId(null);
-      setPaymentFeedback({
-        status: 'error',
-        planId: paidPlanId,
-        planName: plan.name,
-        amountInr: plan.priceMonthly,
-        message: 'Something went wrong while opening Razorpay Checkout. Please try again.',
-      });
-      pushToast('Could not open Razorpay Checkout.', 'error');
     }
   };
 
@@ -1461,11 +1377,13 @@ export function LandingPage() {
                     type="button"
                     onClick={() => {
                       const planId = paymentFeedback.planId;
+                      const paymentId = paymentFeedback.paymentId;
                       setPaymentFeedback(null);
                       openModal(
                         'trial',
                         planId,
-                        planId === 'pro' ? 'Company, SME & Factory' : 'Kirana & General Store'
+                        planId === 'pro' ? 'Company, SME & Factory' : 'Kirana & General Store',
+                        paymentId ? { planId, paymentId } : null
                       );
                     }}
                     className="px-4 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors"
@@ -1492,7 +1410,10 @@ export function LandingPage() {
           initialPlan={modalState.plan}
           initialCategory={modalState.category}
           initialGoogleUser={modalState.googleUser || null}
-          onClose={() => setModalState((s) => ({ ...s, open: false, googleUser: null }))}
+          initialPaidPayment={modalState.paidPayment || null}
+          onClose={() =>
+            setModalState((s) => ({ ...s, open: false, googleUser: null, paidPayment: null }))
+          }
         />
       )}
     </div>

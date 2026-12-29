@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Check,
   Clock,
-  CreditCard,
   Lock,
   ShieldCheck,
   Sparkles,
@@ -11,7 +10,14 @@ import {
 } from 'lucide-react';
 import type { PlanId, Shop } from '../types';
 import { SUBSCRIPTION_PLANS } from '../data/demoData';
-import { formatDateIN, formatINR, getTrialCountdown } from '../utils/formatters';
+import {
+  formatDateIN,
+  formatINR,
+  getTrialCountdown,
+  isShopPaymentPending,
+  isShopPaidExpired,
+} from '../utils/formatters';
+import { launchRazorpayCheckout } from '../utils/razorpay';
 
 type PaidPlanId = Exclude<PlanId, 'free_trial'>;
 
@@ -62,7 +68,7 @@ export function TrialNotificationBanner({
             Started on <strong className="text-slate-800">{formatDateIN(shop.createdAt)}</strong>.
             Your free trial ends on{' '}
             <strong className="text-slate-900">{countdown.expiresDateLabel}</strong> — after which
-            services will automatically pause until you activate a paid plan.
+            services will automatically pause until you pay for a paid plan.
           </p>
         </div>
       </div>
@@ -83,9 +89,9 @@ interface PlanPickerBodyProps {
   shop: Shop;
   selectedPlan: PaidPlanId;
   onSelectPlan: (plan: PaidPlanId) => void;
-  paymentMode: 'UPI' | 'Card' | 'NetBanking';
-  onSelectPaymentMode: (m: 'UPI' | 'Card' | 'NetBanking') => void;
   onConfirm: () => void;
+  isPaying: boolean;
+  errorMsg: string;
   ctaLabel: string;
 }
 
@@ -93,9 +99,9 @@ function PlanPickerBody({
   shop,
   selectedPlan,
   onSelectPlan,
-  paymentMode,
-  onSelectPaymentMode,
   onConfirm,
+  isPaying,
+  errorMsg,
   ctaLabel,
 }: PlanPickerBodyProps) {
   const chosenPlan = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan) || SUBSCRIPTION_PLANS[1];
@@ -109,8 +115,9 @@ function PlanPickerBody({
             <button
               key={plan.id}
               type="button"
+              disabled={isPaying}
               onClick={() => onSelectPlan(plan.id as PaidPlanId)}
-              className={`text-left rounded-xl p-5 border-2 transition-all flex flex-col justify-between ${
+              className={`text-left rounded-xl p-5 border-2 transition-all flex flex-col justify-between disabled:opacity-60 ${
                 isSelected
                   ? 'border-indigo-700 bg-indigo-50/40 shadow-sm'
                   : 'border-slate-200 bg-white hover:border-slate-300'
@@ -155,35 +162,24 @@ function PlanPickerBody({
         })}
       </div>
 
-      {/* Payment Mode & Confirmation Strip */}
+      {errorMsg && (
+        <div className="flex items-start gap-2 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3.5 py-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Razorpay Checkout Confirmation Strip */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-            <CreditCard className="w-4 h-4 text-indigo-700" />
-            Select Billing Payment Mode for {shop.name}
+            <ShieldCheck className="w-4 h-4 text-indigo-700" />
+            Secured by Razorpay Checkout (UPI, Card, NetBanking)
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: 'UPI', label: 'UPI / QR' },
-                { id: 'Card', label: 'Credit / Debit Card' },
-                { id: 'NetBanking', label: 'Net Banking' },
-              ] as const
-            ).map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => onSelectPaymentMode(mode.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                  paymentMode === mode.id
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
+          <p className="text-[11px] text-slate-500">
+            Account: <strong className="text-slate-700">{shop.name}</strong> · Access unlocks
+            automatically after successful payment verification.
+          </p>
         </div>
 
         <div className="sm:text-right shrink-0">
@@ -195,11 +191,14 @@ function PlanPickerBody({
           </div>
           <button
             type="button"
+            disabled={isPaying}
             onClick={onConfirm}
-            className="mt-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors w-full sm:w-auto"
+            className="mt-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-lg transition-colors w-full sm:w-auto"
           >
             <ShieldCheck className="w-4 h-4" />
-            {ctaLabel}
+            {isPaying
+              ? 'Opening Payment...'
+              : `${ctaLabel} (${formatINR(chosenPlan.priceMonthly)})`}
           </button>
         </div>
       </div>
@@ -209,14 +208,63 @@ function PlanPickerBody({
 
 interface TrialPausedGateProps {
   shop: Shop;
-  onActivatePlan: (plan: PaidPlanId) => void;
+  onActivatePlan: (plan: PaidPlanId, paymentId: string) => void;
 }
 
 export function TrialPausedGate({ shop, onActivatePlan }: TrialPausedGateProps) {
-  const [selectedPlan, setSelectedPlan] = useState<PaidPlanId>(
-    shop.category === 'Company, SME & Factory' ? 'pro' : 'growth'
-  );
-  const [paymentMode, setPaymentMode] = useState<'UPI' | 'Card' | 'NetBanking'>('UPI');
+  const initialPlan: PaidPlanId =
+    shop.plan === 'basic' || shop.plan === 'growth' || shop.plan === 'pro'
+      ? shop.plan
+      : shop.category === 'Company, SME & Factory'
+        ? 'pro'
+        : 'growth';
+
+  const [selectedPlan, setSelectedPlan] = useState<PaidPlanId>(initialPlan);
+  const [isPaying, setIsPaying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const pendingPayment = isShopPaymentPending(shop);
+  const paidExpired = isShopPaidExpired(shop);
+
+  const handlePayAndUnlock = () => {
+    const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan);
+    if (!planObj) return;
+    setErrorMsg('');
+    setIsPaying(true);
+
+    const res = launchRazorpayCheckout({
+      plan: planObj,
+      shop,
+      onSuccess: (paymentId) => {
+        setIsPaying(false);
+        onActivatePlan(selectedPlan, paymentId);
+      },
+      onCancel: (msg) => {
+        setIsPaying(false);
+        setErrorMsg(msg);
+      },
+      onError: (msg) => {
+        setIsPaying(false);
+        setErrorMsg(msg);
+      },
+    });
+
+    if (!res.started) {
+      setIsPaying(false);
+    }
+  };
+
+  const eyebrow = pendingPayment
+    ? 'Payment Required'
+    : paidExpired
+      ? 'Subscription Expired'
+      : 'Service Automatically Paused';
+
+  const headline = pendingPayment
+    ? 'Complete Payment to Unlock Your Dashboard'
+    : paidExpired
+      ? 'Your Monthly Plan Has Expired'
+      : 'Your 1-Week Free Trial Has Ended';
 
   return (
     <div className="max-w-4xl mx-auto py-4">
@@ -228,16 +276,32 @@ export function TrialPausedGate({ shop, onActivatePlan }: TrialPausedGateProps) 
             </div>
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-rose-300">
-                Service Automatically Paused
+                {eyebrow}
               </div>
-              <h2 className="font-display font-bold text-xl text-white mt-0.5">
-                Your 1-Week Free Trial Has Ended
-              </h2>
+              <h2 className="font-display font-bold text-xl text-white mt-0.5">{headline}</h2>
               <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                Your 7-day free trial for <strong className="text-white">{shop.name}</strong> ended
-                on <strong className="text-amber-300">{formatDateIN(shop.expiryDate)}</strong>. All
-                billing, stock, CRM, factory, and staff services are paused until you activate a
-                subscription plan. All your saved business data is 100% safe and resumes instantly.
+                {pendingPayment ? (
+                  <>
+                    You selected a paid plan for <strong className="text-white">{shop.name}</strong>
+                    . Dashboard access for both owner and staff stays locked until Razorpay payment
+                    is completed successfully.
+                  </>
+                ) : paidExpired ? (
+                  <>
+                    Your subscription for <strong className="text-white">{shop.name}</strong> ended
+                    on <strong className="text-amber-300">{formatDateIN(shop.expiryDate)}</strong>.
+                    Renew your plan below to continue. All your saved business data is 100% safe.
+                  </>
+                ) : (
+                  <>
+                    Your 7-day free trial for <strong className="text-white">{shop.name}</strong>{' '}
+                    ended on{' '}
+                    <strong className="text-amber-300">{formatDateIN(shop.expiryDate)}</strong>. All
+                    billing, stock, CRM, factory, and staff services are paused until you complete
+                    payment for a paid plan. All your saved business data is 100% safe and resumes
+                    instantly.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -247,19 +311,22 @@ export function TrialPausedGate({ shop, onActivatePlan }: TrialPausedGateProps) 
           <div className="mb-5 flex items-center gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              Choose a Royal BizEdge plan below to restore full access for your account and staff
-              immediately.
+              Choose a Royal BizEdge plan below and complete Razorpay payment to unlock full access
+              for your account and staff immediately.
             </span>
           </div>
 
           <PlanPickerBody
             shop={shop}
             selectedPlan={selectedPlan}
-            onSelectPlan={setSelectedPlan}
-            paymentMode={paymentMode}
-            onSelectPaymentMode={setPaymentMode}
-            onConfirm={() => onActivatePlan(selectedPlan)}
-            ctaLabel="Activate Plan & Resume Service"
+            onSelectPlan={(next) => {
+              setSelectedPlan(next);
+              setErrorMsg('');
+            }}
+            onConfirm={handlePayAndUnlock}
+            isPaying={isPaying}
+            errorMsg={errorMsg}
+            ctaLabel={pendingPayment ? 'Pay & Unlock Dashboard' : 'Pay & Resume Service'}
           />
         </div>
       </div>
@@ -269,7 +336,7 @@ export function TrialPausedGate({ shop, onActivatePlan }: TrialPausedGateProps) 
 
 interface PlanActivationModalProps {
   shop: Shop;
-  onActivatePlan: (plan: PaidPlanId) => void;
+  onActivatePlan: (plan: PaidPlanId, paymentId: string) => void;
   onClose: () => void;
 }
 
@@ -281,7 +348,37 @@ export function PlanActivationModal({
   const [selectedPlan, setSelectedPlan] = useState<PaidPlanId>(
     shop.category === 'Company, SME & Factory' ? 'pro' : 'growth'
   );
-  const [paymentMode, setPaymentMode] = useState<'UPI' | 'Card' | 'NetBanking'>('UPI');
+  const [isPaying, setIsPaying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handlePayAndActivate = () => {
+    const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan);
+    if (!planObj) return;
+    setErrorMsg('');
+    setIsPaying(true);
+
+    const res = launchRazorpayCheckout({
+      plan: planObj,
+      shop,
+      onSuccess: (paymentId) => {
+        setIsPaying(false);
+        onActivatePlan(selectedPlan, paymentId);
+        onClose();
+      },
+      onCancel: (msg) => {
+        setIsPaying(false);
+        setErrorMsg(msg);
+      },
+      onError: (msg) => {
+        setIsPaying(false);
+        setErrorMsg(msg);
+      },
+    });
+
+    if (!res.started) {
+      setIsPaying(false);
+    }
+  };
 
   return (
     <div
@@ -297,7 +394,7 @@ export function PlanActivationModal({
               Upgrade Your Royal BizEdge Subscription
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Upgrade before your 1-week free trial ends to keep uninterrupted access
+              Complete Razorpay payment to unlock uninterrupted access for 30 days
             </p>
           </div>
           <button
@@ -314,14 +411,14 @@ export function PlanActivationModal({
           <PlanPickerBody
             shop={shop}
             selectedPlan={selectedPlan}
-            onSelectPlan={setSelectedPlan}
-            paymentMode={paymentMode}
-            onSelectPaymentMode={setPaymentMode}
-            onConfirm={() => {
-              onActivatePlan(selectedPlan);
-              onClose();
+            onSelectPlan={(next) => {
+              setSelectedPlan(next);
+              setErrorMsg('');
             }}
-            ctaLabel="Activate Selected Plan"
+            onConfirm={handlePayAndActivate}
+            isPaying={isPaying}
+            errorMsg={errorMsg}
+            ctaLabel="Pay & Activate Plan"
           />
         </div>
       </div>

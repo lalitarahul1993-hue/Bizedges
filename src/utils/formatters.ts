@@ -120,6 +120,25 @@ export function isShopTrialExpired(shop: Shop, nowMs = Date.now()): boolean {
   return daysUntilDate(shop.expiryDate) <= 0;
 }
 
+export function isShopPaymentPending(shop: Shop): boolean {
+  return shop.plan !== 'free_trial' && shop.paymentStatus === 'pending';
+}
+
+export function isShopPaidExpired(shop: Shop): boolean {
+  return (
+    shop.plan !== 'free_trial' &&
+    shop.paymentStatus !== 'pending' &&
+    daysUntilDate(shop.expiryDate) <= 0
+  );
+}
+
+export function isShopAccessBlocked(shop: Shop, nowMs = Date.now()): boolean {
+  if (isShopPaymentPending(shop)) return true;
+  if (isShopTrialExpired(shop, nowMs)) return true;
+  if (isShopPaidExpired(shop)) return true;
+  return false;
+}
+
 export function getTrialCountdown(shop: Shop, nowMs = Date.now()): {
   isTrial: boolean;
   isExpired: boolean;

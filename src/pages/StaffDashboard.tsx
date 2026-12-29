@@ -43,7 +43,9 @@ import {
   formatDateIN,
   formatINR,
   formatTime12h,
-  isShopTrialExpired,
+  isShopAccessBlocked,
+  isShopPaidExpired,
+  isShopPaymentPending,
   todayISODate,
 } from '../utils/formatters';
 
@@ -467,7 +469,9 @@ export function StaffDashboard() {
 
   const isCheckedIn = Boolean(todayRecord?.checkIn);
   const isCheckedOut = Boolean(todayRecord?.checkOut);
-  const parentTrialPaused = isShopTrialExpired(currentShop, now.getTime());
+  const parentPendingPayment = isShopPaymentPending(currentShop);
+  const parentPaidExpired = isShopPaidExpired(currentShop);
+  const parentTrialPaused = isShopAccessBlocked(currentShop, now.getTime());
 
   return (
     <>
@@ -487,13 +491,29 @@ export function StaffDashboard() {
               <Lock className="w-6 h-6" />
             </div>
             <h2 className="font-display font-bold text-xl text-slate-900">
-              Organization Service Paused
+              {parentPendingPayment ? 'Payment Pending' : 'Organization Service Paused'}
             </h2>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-              The 1-week free trial for <strong>{currentShop.name}</strong> ended on{' '}
-              <strong>{formatDateIN(currentShop.expiryDate)}</strong>. Staff attendance, billing,
-              and stock services are temporarily paused until the shop/company owner activates a
-              Royal BizEdge subscription plan.
+              {parentPendingPayment ? (
+                <>
+                  Subscription payment for <strong>{currentShop.name}</strong> has not been
+                  completed yet. Staff attendance, billing, and stock services stay locked until the
+                  owner completes Razorpay payment.
+                </>
+              ) : parentPaidExpired ? (
+                <>
+                  The subscription for <strong>{currentShop.name}</strong> expired on{' '}
+                  <strong>{formatDateIN(currentShop.expiryDate)}</strong>. Services remain paused
+                  until the owner renews the plan.
+                </>
+              ) : (
+                <>
+                  The 1-week free trial for <strong>{currentShop.name}</strong> ended on{' '}
+                  <strong>{formatDateIN(currentShop.expiryDate)}</strong>. Staff attendance,
+                  billing, and stock services are temporarily paused until the shop/company owner
+                  completes payment for a Royal BizEdge plan.
+                </>
+              )}
             </p>
           </div>
         ) : (

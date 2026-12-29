@@ -16,11 +16,16 @@ import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { BrandLogo } from './BrandLogo';
 
+import { SUBSCRIPTION_PLANS } from '../data/demoData';
+import { formatINR } from '../utils/formatters';
+import { launchRazorpayCheckout } from '../utils/razorpay';
+
 interface LoginModalProps {
   initialTab?: 'login' | 'trial';
   initialPlan?: PlanId;
   initialCategory?: BusinessCategory;
   initialGoogleUser?: { email: string; displayName?: string } | null;
+  initialPaidPayment?: { planId: Exclude<PlanId, 'free_trial'>; paymentId: string } | null;
   onClose: () => void;
 }
 
@@ -45,10 +50,17 @@ export function LoginModal({
   initialPlan = 'growth',
   initialCategory = 'Kirana & General Store',
   initialGoogleUser = null,
+  initialPaidPayment = null,
   onClose,
 }: LoginModalProps) {
   const navigate = useNavigate();
-  const { loginWithCredentials, registerShopAndLogin, recoverPassword, pushToast } = useApp();
+  const {
+    loginWithCredentials,
+    registerShopAndLogin,
+    activatePaidPlan,
+    recoverPassword,
+    pushToast,
+  } = useApp();
   const { setMode } = useWorkspaceMode();
   const {
     firebaseUser,
@@ -88,6 +100,12 @@ export function LoginModal({
   const [category, setCategory] = useState<BusinessCategory>(initialCategory);
   const [plan, setPlan] = useState<PlanId>(initialPlan);
   const [address, setAddress] = useState('');
+  const [pendingShopForPayment, setPendingShopForPayment] = useState<{
+    id: string;
+    ownerName: string;
+    ownerEmail: string;
+    phone: string;
+  } | null>(null);
 
   // Forgot / Recover Password state
   const [recoverId, setRecoverId] = useState('');
@@ -98,6 +116,9 @@ export function LoginModal({
   const isEnterprise = category === 'Company, SME & Factory';
   const isCa = category === 'CA & Tax Consultant';
   const isClinic = category === 'Doctor & Clinic';
+  const selectedPlanDetails = SUBSCRIPTION_PLANS.find((p) => p.id === plan);
+  const hasPrepaidMatch =
+    Boolean(initialPaidPayment) && initialPaidPayment?.planId === plan;
 
   const routeByRole = (role: 'super_admin' | 'admin' | 'staff') => {
     onClose();
@@ -200,10 +221,53 @@ export function LoginModal({
     }
   };
 
+  const startPaidPlanCheckout = (
+    targetShop: { id: string; ownerName: string; ownerEmail: string; phone: string },
+    paidPlanId: Exclude<PlanId, 'free_trial'>
+  ) => {
+    const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === paidPlanId);
+    if (!planObj) return;
+
+    setBusy(true);
+    setError('');
+    setSuccessMsg('');
+
+    const res = launchRazorpayCheckout({
+      plan: planObj,
+      shop: targetShop,
+      onSuccess: (paymentId) => {
+        setBusy(false);
+        setPendingShopForPayment(null);
+        activatePaidPlan(targetShop.id, paidPlanId, paymentId);
+        setMode(categoryToMode(category));
+        routeByRole('admin');
+      },
+      onCancel: (msg) => {
+        setBusy(false);
+        setError(msg);
+      },
+      onError: (msg) => {
+        setBusy(false);
+        setError(msg);
+      },
+    });
+
+    if (!res.started) {
+      setBusy(false);
+    }
+  };
+
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+
+    // Retry payment directly if this shop account was already created in pending state
+    if (pendingShopForPayment && plan !== 'free_trial' && !hasPrepaidMatch) {
+      startPaidPlanCheckout(pendingShopForPayment, plan);
+      return;
+    }
+
     const cleanEmail = ownerEmail.trim().toLowerCase();
     const isAlreadyAuthedGoogle =
       Boolean(googlePendingEmail && googlePendingEmail === cleanEmail) ||
@@ -223,6 +287,7 @@ export function LoginModal({
         }
       }
 
+      const verifiedPaymentId = hasPrepaidMatch ? initialPaidPayment?.paymentId : undefined;
       const result = registerShopAndLogin(
         {
           name: shopName,
@@ -235,14 +300,33 @@ export function LoginModal({
           gstin,
           address,
         },
-        { skipPasswordStorage: true }
+        {
+          skipPasswordStorage: true,
+          paymentId: verifiedPaymentId,
+        }
       );
-      if (!result.ok) {
+      if (!result.ok || !result.shop) {
         setError(result.error || 'Could not complete onboarding.');
         return;
       }
+
       setMode(categoryToMode(category));
-      routeByRole('admin');
+
+      // Free 1-week trial OR already verified fresh Razorpay payment opens dashboard right away
+      if (plan === 'free_trial' || verifiedPaymentId) {
+        routeByRole('admin');
+        return;
+      }
+
+      // Paid plan selected without payment yet: keep shop locked (pending) & launch Razorpay immediately
+      const createdTarget = {
+        id: result.shop.id,
+        ownerName: result.shop.ownerName,
+        ownerEmail: result.shop.ownerEmail,
+        phone: result.shop.phone,
+      };
+      setPendingShopForPayment(createdTarget);
+      startPaidPlanCheckout(createdTarget, plan);
     } finally {
       setBusy(false);
     }
@@ -752,11 +836,24 @@ export function LoginModal({
                 </div>
               </div>
 
-              {plan === 'free_trial' && (
+              {plan === 'free_trial' ? (
                 <div className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3.5 py-2.5">
                   <strong>1-Week Free Trial:</strong> Enjoy full access for 7 days from today with
-                  a live expiry reminder in your dashboard. Once the 7 days end, services pause
-                  automatically until you activate a Basic, Growth, or Pro plan.
+                  a live expiry reminder in your dashboard. Once the 7 days end, dashboard access
+                  locks automatically until you complete payment for a paid plan.
+                </div>
+              ) : hasPrepaidMatch ? (
+                <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+                  <strong>Payment Verified:</strong> Razorpay Payment ID{' '}
+                  <span className="font-mono font-semibold">{initialPaidPayment?.paymentId}</span>{' '}
+                  will activate your <strong>{selectedPlanDetails?.name} Plan</strong> immediately.
+                </div>
+              ) : (
+                <div className="text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5">
+                  <strong>Payment Required:</strong> You selected the{' '}
+                  <strong>{selectedPlanDetails?.name} Plan</strong> (
+                  {formatINR(selectedPlanDetails?.priceMonthly || 0)}/month). Your dashboard stays
+                  locked until you complete payment via Razorpay Checkout.
                 </div>
               )}
 
@@ -831,7 +928,15 @@ export function LoginModal({
                 disabled={busy}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
               >
-                {busy ? 'Creating Account...' : 'Complete Onboarding & Open Dashboard'}
+                {busy
+                  ? plan === 'free_trial' || hasPrepaidMatch
+                    ? 'Creating Account...'
+                    : 'Opening Payment...'
+                  : plan === 'free_trial'
+                    ? 'Start 1-Week Free Trial & Open Dashboard'
+                    : hasPrepaidMatch
+                      ? 'Complete Onboarding & Open Dashboard'
+                      : `Pay ${formatINR(selectedPlanDetails?.priceMonthly || 0)} & Open Dashboard`}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

@@ -69,6 +69,7 @@ export interface Shop {
   invoiceFooter: string;
   lastPaymentId?: string;
   lastPaymentAt?: string;
+  paymentStatus?: 'trial' | 'pending' | 'paid';
 }
 
 export interface Product {

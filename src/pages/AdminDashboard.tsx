@@ -25,7 +25,7 @@ import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { PLAN_LABELS } from '../data/demoData';
-import { isShopTrialExpired, todayISODate } from '../utils/formatters';
+import { isShopAccessBlocked, todayISODate } from '../utils/formatters';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { ModeWorkspaceSettings } from '../components/ModeWorkspaceSettings';
 import { InvoiceModal } from '../components/InvoiceModal';
@@ -107,7 +107,7 @@ export function AdminDashboard() {
       ? 'doctor_clinic'
       : 'retail_factory';
   const isEnterprise = shop?.category === 'Company, SME & Factory';
-  const trialExpired = shop ? isShopTrialExpired(shop, nowMs) : false;
+  const trialExpired = shop ? isShopAccessBlocked(shop, nowMs) : false;
 
   useEffect(() => {
     if (shop) {
@@ -388,7 +388,7 @@ export function AdminDashboard() {
         {trialExpired ? (
           <TrialPausedGate
             shop={shop}
-            onActivatePlan={(nextPlan) => activatePaidPlan(shop.id, nextPlan)}
+            onActivatePlan={(nextPlan, paymentId) => activatePaidPlan(shop.id, nextPlan, paymentId)}
           />
         ) : (
           <>
@@ -508,7 +508,7 @@ export function AdminDashboard() {
       {upgradeModalOpen && (
         <PlanActivationModal
           shop={shop}
-          onActivatePlan={(nextPlan) => activatePaidPlan(shop.id, nextPlan)}
+          onActivatePlan={(nextPlan, paymentId) => activatePaidPlan(shop.id, nextPlan, paymentId)}
           onClose={() => setUpgradeModalOpen(false)}
         />
       )}
