@@ -181,6 +181,7 @@ export interface AttendanceRecord {
   overtimeHours: number;
   overtimePay: number;
   status: 'present' | 'half_day' | 'absent';
+  updatedAtMs?: number;
 }
 
 export interface SalarySlip {
@@ -201,6 +202,7 @@ export interface SalarySlip {
   netPayable: number;
   status: 'draft' | 'approved' | 'paid';
   generatedAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 
 // Enterprise CRM Types
@@ -355,6 +357,7 @@ export interface StaffLeaveRequest {
   status: RequestStatus;
   adminNote?: string;
   createdAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 
 export interface AttendanceRegularization {
@@ -369,6 +372,7 @@ export interface AttendanceRegularization {
   status: RequestStatus;
   adminNote?: string;
   createdAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 
 export type ClaimKind = 'advance' | 'expense';
@@ -386,6 +390,7 @@ export interface StaffClaimRequest {
   status: RequestStatus;
   adminNote?: string;
   createdAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 
 export type StaffTaskStatus = 'todo' | 'in_progress' | 'done';
@@ -402,6 +407,7 @@ export interface StaffTask {
   status: StaffTaskStatus;
   createdBy: string;
   createdAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 
 export interface StaffEodReport {
@@ -413,6 +419,7 @@ export interface StaffEodReport {
   summary: string;
   blockers: string;
   submittedAt: string; // ISO string
+  updatedAtMs?: number;
 }
 
 export type AnnouncementCategory = 'Notice' | 'Holiday' | 'Policy' | 'Urgent';
@@ -428,5 +435,6 @@ export interface CompanyAnnouncement {
   postedByRole?: 'admin' | 'staff';
   readByStaffIds: string[];
   createdAt: string; // YYYY-MM-DD
+  updatedAtMs?: number;
 }
 

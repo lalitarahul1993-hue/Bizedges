@@ -31,6 +31,7 @@ import {
 } from '../firebase';
 import { useApp } from './AppContext';
 import { useWorkspaceMode } from './WorkspaceModeContext';
+import { isLegacyDemoRecord } from '../data/modeSeedData';
 import type {
   AttendanceRecord,
   AttendanceRegularization,
@@ -245,10 +246,48 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const hydratingRef = useRef(false);
   const debounceTimerRef = useRef<number | null>(null);
   const wfKnownHashesRef = useRef<Map<string, string>>(new Map()); // `${shopId}::${col}::${id}` -> canonical hash or '__DELETED__'
+  const wfKnownUpdatedAtRef = useRef<Map<string, number>>(new Map()); // `${shopId}::${col}::${id}` -> latest updatedAtMs seen
   const wfItemSnapshotRef = useRef<Map<string, { col: WorkforceCollection; rawId: string; staffId: string; shopId: string }>>(new Map());
   const wfReadyChannelsRef = useRef<Set<string>>(new Set());
   const wfFirstPushDoneRef = useRef<Set<string>>(new Set());
   const wfSuppressPushUntilRef = useRef<number>(0);
+  const legacyDemoDeleteIdsRef = useRef<string[]>([]);
+
+  // Mirror latest local workforce updatedAtMs so incoming onSnapshot events never stomp newer local edits
+  const latestLocalWfTsRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    const map = new Map<string, number>();
+    const addTs = (
+      col: WorkforceCollection,
+      items: Array<{ id: string; shopId?: string; updatedAtMs?: number }>
+    ) => {
+      for (const it of items) {
+        if (!it?.id || !it.shopId) continue;
+        const ts = Number(it.updatedAtMs) || 0;
+        if (ts > 0) {
+          map.set(`${it.shopId}::${col}::${it.id}`, ts);
+        }
+      }
+    };
+    addTs('leaveRequests', leaveRequests);
+    addTs('regularizationRequests', regularizationRequests);
+    addTs('staffClaims', staffClaims);
+    addTs('staffTasks', staffTasks);
+    addTs('staffEodReports', staffEodReports);
+    addTs('announcements', announcements);
+    addTs('attendance', attendance);
+    addTs('salarySlips', salarySlips);
+    latestLocalWfTsRef.current = map;
+  }, [
+    leaveRequests,
+    regularizationRequests,
+    staffClaims,
+    staffTasks,
+    staffEodReports,
+    announcements,
+    attendance,
+    salarySlips,
+  ]);
 
   const clearPendingGoogleRedirect = useCallback(() => {
     setPendingGoogleRedirect(null);
@@ -380,14 +419,25 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
         try {
           const { profile, records } = await loadUserCloudData(user.uid);
+          const demoDeleteIds: string[] = [];
+          const cleanRecords = records.filter((r) => {
+            const rawId = typeof r.data.id === 'string' ? r.data.id : undefined;
+            if (isLegacyDemoRecord(r.collection, rawId)) {
+              demoDeleteIds.push(r.docId);
+              return false;
+            }
+            return true;
+          });
+          legacyDemoDeleteIdsRef.current = demoDeleteIds;
+
           const snapshot = new Map<string, string>();
-          for (const r of records) {
+          for (const r of cleanRecords) {
             snapshot.set(r.docId, JSON.stringify(sanitizeForFirestore(r.data)));
           }
           syncedSnapshotRef.current = snapshot;
           syncedModeRef.current = profile?.workspaceMode || null;
 
-          const parsed = recordsToAppState(records);
+          const parsed = recordsToAppState(cleanRecords);
           caTrackedRef.current = parsed.hasAnyCa;
           clinicTrackedRef.current = parsed.hasAnyClinic;
 
@@ -595,15 +645,22 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         );
       }
 
+      // Safely remove only exact hardcoded legacy CA/Clinic demo seed docs (never real user records)
+      const pendingDemoDeletes = legacyDemoDeleteIdsRef.current;
+      const allDeletes = [...new Set([...deletes, ...pendingDemoDeletes])];
+
       const modeChanged = syncedModeRef.current !== mode;
-      if (upserts.length === 0 && deletes.length === 0 && !modeChanged) {
+      if (upserts.length === 0 && allDeletes.length === 0 && !modeChanged) {
         return;
       }
 
       setCloudStatus('syncing');
       try {
-        if (upserts.length > 0 || deletes.length > 0) {
-          await batchSyncUserRecords(firebaseUser, mode, upserts, deletes);
+        if (upserts.length > 0 || allDeletes.length > 0) {
+          await batchSyncUserRecords(firebaseUser, mode, upserts, allDeletes);
+          if (pendingDemoDeletes.length > 0) {
+            legacyDemoDeleteIdsRef.current = [];
+          }
         }
         if (modeChanged) {
           await ensureUserProfileDoc(firebaseUser, mode);
@@ -614,7 +671,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         for (const [docId, entry] of currentMap.entries()) {
           nextSnapshot.set(docId, entry.hash);
         }
-        for (const deletedId of deletes) {
+        for (const deletedId of allDeletes) {
           nextSnapshot.delete(deletedId);
         }
         syncedSnapshotRef.current = nextSnapshot;
@@ -748,6 +805,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       shopId,
       (items) => {
         const nextKnown = new Map(wfKnownHashesRef.current);
+        const nextUpdated = new Map(wfKnownUpdatedAtRef.current);
         const nextMeta = new Map(wfItemSnapshotRef.current);
         for (const it of items) {
           const rawId = typeof it.data.id === 'string' && it.data.id ? it.data.id : it.itemId;
@@ -755,21 +813,30 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           if (it.deleted) {
             nextKnown.set(mapKey, '__DELETED__');
             nextMeta.delete(mapKey);
+            nextUpdated.set(mapKey, Math.max(nextUpdated.get(mapKey) || 0, it.updatedAtMs || 0));
           } else {
-            const sanitized = sanitizeForFirestore({ ...it.data, id: rawId }) as Record<string, unknown>;
-            nextKnown.set(mapKey, JSON.stringify(sanitized));
+            const remoteTs = Math.max(Number(it.data.updatedAtMs) || 0, Number(it.updatedAtMs) || 0);
+            const localTs = latestLocalWfTsRef.current.get(mapKey) || 0;
             nextMeta.set(mapKey, {
               col: it.collection,
               rawId,
               staffId: it.staffId,
               shopId,
             });
+            // Keep dirty local edits queued for push instead of letting a stale server echo win
+            if (localTs > remoteTs) {
+              continue;
+            }
+            const sanitized = sanitizeForFirestore({ ...it.data, id: rawId }) as Record<string, unknown>;
+            nextKnown.set(mapKey, JSON.stringify(sanitized));
+            nextUpdated.set(mapKey, remoteTs);
           }
         }
         wfKnownHashesRef.current = nextKnown;
+        wfKnownUpdatedAtRef.current = nextUpdated;
         wfItemSnapshotRef.current = nextMeta;
         wfReadyChannelsRef.current.add(activeChannelKey);
-        wfSuppressPushUntilRef.current = Date.now() + 250;
+        wfSuppressPushUntilRef.current = Date.now() + 120;
         mergeWorkforceItems(items);
       },
       (err) => {
@@ -792,7 +859,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     const role = roleStr === 'admin' ? 'admin' : 'staff';
     const currentStaffId = role === 'staff' ? session?.userId || '' : '';
 
-    const delay = Math.max(350, wfSuppressPushUntilRef.current - Date.now());
+    const delay = Math.max(120, wfSuppressPushUntilRef.current - Date.now());
     const timer = window.setTimeout(async () => {
       const localMap = new Map<
         string,
@@ -833,18 +900,12 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         addCol('salarySlips', salarySlips, false);
       }
 
-      // 1. Upsert created or modified records
+      // 1. Upsert created or modified records; only cache hash AFTER write succeeds
+      let hadWriteFailure = false;
       for (const [mapKey, entry] of localMap.entries()) {
         const knownHash = wfKnownHashesRef.current.get(mapKey);
         if (knownHash === entry.hash) continue;
-        wfKnownHashesRef.current.set(mapKey, entry.hash);
-        wfItemSnapshotRef.current.set(mapKey, {
-          col: entry.col,
-          rawId: entry.rawId,
-          staffId: entry.staffId,
-          shopId,
-        });
-        await upsertWorkforceItem({
+        const ok = await upsertWorkforceItem({
           syncKey,
           ownerUid,
           shopId,
@@ -855,6 +916,20 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           updatedByRole: role,
           deleted: false,
         });
+        if (ok) {
+          wfKnownHashesRef.current.set(mapKey, entry.hash);
+          wfItemSnapshotRef.current.set(mapKey, {
+            col: entry.col,
+            rawId: entry.rawId,
+            staffId: entry.staffId,
+            shopId,
+          });
+        } else {
+          hadWriteFailure = true;
+        }
+      }
+      if (hadWriteFailure) {
+        pushToast('Could not sync workforce update to cloud. Check connection and retry.', 'warning');
       }
 
       // 2. Soft-delete records removed locally (never on first push after connect, and max 10 at once)
@@ -995,9 +1070,11 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     }
     syncedStaffKeysRef.current = new Map();
     wfKnownHashesRef.current = new Map();
+    wfKnownUpdatedAtRef.current = new Map();
     wfItemSnapshotRef.current = new Map();
     wfReadyChannelsRef.current = new Set();
     wfFirstPushDoneRef.current = new Set();
+    latestLocalWfTsRef.current = new Map();
     cloudLoadedSuccessfullyRef.current = null;
     skipDeletesOnNextPushRef.current = true;
     setOwnerSyncKeys({});

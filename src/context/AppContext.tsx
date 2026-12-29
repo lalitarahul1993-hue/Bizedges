@@ -606,6 +606,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return Array.from(map.values());
       };
 
+      const mergeByTimestamp = <T extends { id: string; updatedAtMs?: number }>(
+        remoteList: T[] | undefined,
+        localList: T[],
+        preserve?: (remote: T, local?: T) => T
+      ): T[] => {
+        if (!remoteList) return localList;
+        const map = new Map<string, T>();
+        for (const localItem of localList) {
+          if (localItem?.id && cloudShopIds.has((localItem as { shopId?: string }).shopId || '')) {
+            map.set(localItem.id, localItem);
+          }
+        }
+        for (const remoteItem of remoteList) {
+          if (!remoteItem?.id) continue;
+          const local = map.get(remoteItem.id);
+          const localTs = Number(local?.updatedAtMs) || 0;
+          const remoteTs = Number(remoteItem?.updatedAtMs) || 0;
+          const winner =
+            local && localTs > remoteTs
+              ? { ...remoteItem, ...local }
+              : local
+                ? { ...local, ...remoteItem }
+                : remoteItem;
+          map.set(remoteItem.id, preserve ? preserve(winner, local) : winner);
+        }
+        return Array.from(map.values());
+      };
+
       const nextShops = payload.shops
         ? payload.shops.map((s) => {
             const local = localShopsById.get(s.id);
@@ -627,22 +655,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...remote,
           photoDataUrl: remote.photoDataUrl || local?.photoDataUrl,
         })),
-        attendance: mergeShopScoped(payload.attendance, prev.attendance, (remote, local) => ({
+        attendance: mergeByTimestamp(payload.attendance, prev.attendance, (remote, local) => ({
           ...remote,
           checkInPhoto: remote.checkInPhoto || local?.checkInPhoto || '',
           checkOutPhoto: remote.checkOutPhoto || local?.checkOutPhoto,
         })),
-        salarySlips: mergeShopScoped(payload.salarySlips, prev.salarySlips),
+        salarySlips: mergeByTimestamp(payload.salarySlips, prev.salarySlips),
         crmLeads: mergeShopScoped(payload.crmLeads, prev.crmLeads),
         vendors: mergeShopScoped(payload.vendors, prev.vendors),
         purchaseOrders: mergeShopScoped(payload.purchaseOrders, prev.purchaseOrders),
         workOrders: mergeShopScoped(payload.workOrders, prev.workOrders),
-        leaveRequests: mergeShopScoped(payload.leaveRequests, prev.leaveRequests),
-        regularizationRequests: mergeShopScoped(payload.regularizationRequests, prev.regularizationRequests),
-        staffClaims: mergeShopScoped(payload.staffClaims, prev.staffClaims),
-        staffTasks: mergeShopScoped(payload.staffTasks, prev.staffTasks),
-        staffEodReports: mergeShopScoped(payload.staffEodReports, prev.staffEodReports),
-        announcements: mergeShopScoped(payload.announcements, prev.announcements),
+        leaveRequests: mergeByTimestamp(payload.leaveRequests, prev.leaveRequests),
+        regularizationRequests: mergeByTimestamp(payload.regularizationRequests, prev.regularizationRequests),
+        staffClaims: mergeByTimestamp(payload.staffClaims, prev.staffClaims),
+        staffTasks: mergeByTimestamp(payload.staffTasks, prev.staffTasks),
+        staffEodReports: mergeByTimestamp(payload.staffEodReports, prev.staffEodReports),
+        announcements: mergeByTimestamp(payload.announcements, prev.announcements),
         activeStaffSync: prev.activeStaffSync,
         session: sessionOverride !== undefined ? sessionOverride : prev.session,
       };
@@ -656,7 +684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const mergeWorkforceItems = (items: WorkforceCloudItem[]) => {
     if (!items || items.length === 0) return;
     setState((prev) => {
-      const mergeList = <T extends { id: string }>(
+      const mergeList = <T extends { id: string; updatedAtMs?: number }>(
         existing: T[],
         colName: WorkforceCloudItem['collection'],
         preserve?: (remote: T, local?: T) => T
@@ -675,7 +703,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             continue;
           }
           const local = map.get(id);
-          const remoteRaw = { ...it.data, id } as unknown as T;
+          const remoteTs = Math.max(Number(it.data.updatedAtMs) || 0, Number(it.updatedAtMs) || 0);
+          const localTs = Number(local?.updatedAtMs) || 0;
+          // CRITICAL: Never let a stale server echo overwrite a fresher local mutation
+          // (e.g., Admin Accept/Decline, Claim Approve/Reject, Task Done, or Check-Out).
+          if (local && localTs > remoteTs) {
+            continue;
+          }
+          const remoteRaw = { ...it.data, id, updatedAtMs: remoteTs || localTs || undefined } as unknown as T;
           const merged = preserve ? preserve(remoteRaw, local) : remoteRaw;
           if (!local || JSON.stringify(local) !== JSON.stringify(merged)) {
             map.set(id, merged);
@@ -1253,6 +1288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const staffCheckIn = (shopId: string, staffId: string, capture: AttendanceCapturePayload) => {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
+    const nowMs = Date.now();
     const member = state.staff.find((s) => s.id === staffId);
 
     const lateMinutes = calcLateMinutes(
@@ -1264,7 +1300,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => {
       const exists = prev.attendance.find(
-        (a) => a.shopId === shopId && a.staffId === staffId && a.date === today
+        (a) => a.staffId === staffId && a.date === today
       );
       if (exists) {
         return prev;
@@ -1283,6 +1319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         overtimeHours: 0,
         overtimePay: 0,
         status: 'present',
+        updatedAtMs: nowMs,
       };
       return { ...prev, attendance: [newRec, ...prev.attendance] };
     });
@@ -1300,15 +1337,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const staffCheckOut = (shopId: string, staffId: string, capture: AttendanceCapturePayload) => {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
+    const nowMs = Date.now();
     const member = state.staff.find((s) => s.id === staffId);
 
     const overtimeHours = calcOvertimeHours(nowTime, member?.shiftCheckOut || '18:00');
     const overtimePay = Math.round(overtimeHours * (member?.overtimeRatePerHour || 0));
 
-    setState((prev) => ({
-      ...prev,
-      attendance: prev.attendance.map((a) => {
-        if (a.shopId === shopId && a.staffId === staffId && a.date === today) {
+    setState((prev) => {
+      const todayMatchIdx = prev.attendance.findIndex(
+        (a) => a.staffId === staffId && a.date === today
+      );
+      const fallbackOpenIdx =
+        todayMatchIdx >= 0
+          ? todayMatchIdx
+          : prev.attendance.findIndex((a) => a.staffId === staffId && a.checkIn && !a.checkOut);
+
+      if (fallbackOpenIdx < 0) {
+        // Safety fallback: never silently ignore a check-out click
+        const fallbackRec: AttendanceRecord = {
+          id: `att-${staffId}-${today}`,
+          shopId,
+          staffId,
+          date: today,
+          checkIn: nowTime,
+          checkOut: nowTime,
+          checkOutPhoto: capture.photoDataUrl,
+          checkOutLocation: capture.location,
+          totalHours: 0.1,
+          lateMinutes: 0,
+          latePenalty: 0,
+          overtimeHours,
+          overtimePay,
+          status: 'half_day',
+          updatedAtMs: nowMs,
+        };
+        return { ...prev, attendance: [fallbackRec, ...prev.attendance] };
+      }
+
+      return {
+        ...prev,
+        attendance: prev.attendance.map((a, idx) => {
+          if (idx !== fallbackOpenIdx) return a;
           const computedHours = Math.max(0.1, calcHoursBetween(a.checkIn, nowTime));
           return {
             ...a,
@@ -1319,11 +1388,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             overtimeHours,
             overtimePay,
             status: computedHours < 4 ? 'half_day' : 'present',
+            updatedAtMs: nowMs,
           };
-        }
-        return a;
-      }),
-    }));
+        }),
+      };
+    });
 
     if (overtimeHours > 0) {
       pushToast(
@@ -1331,7 +1400,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'success'
       );
     } else {
-      pushToast(`Checked out at ${nowTime} with live photo & GPS`, 'info');
+      pushToast(`Checked out at ${nowTime} with live photo & GPS`, 'success');
     }
   };
 
@@ -1376,6 +1445,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       netPayable,
       status: 'approved',
       generatedAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
 
     setState((prev) => ({
@@ -1387,9 +1457,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateSalarySlipStatus = (slipId: string, status: SalarySlip['status']) => {
+    const nowMs = Date.now();
     setState((prev) => ({
       ...prev,
-      salarySlips: prev.salarySlips.map((sl) => (sl.id === slipId ? { ...sl, status } : sl)),
+      salarySlips: prev.salarySlips.map((sl) =>
+        sl.id === slipId ? { ...sl, status, updatedAtMs: nowMs } : sl
+      ),
     }));
     pushToast(`Salary slip marked as ${status}`, 'success');
   };
@@ -1622,6 +1695,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `lvr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       status: 'pending',
       createdAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
     setState((prev) => ({ ...prev, leaveRequests: [req, ...prev.leaveRequests] }));
     pushToast(`${req.leaveType} leave request sent to Admin for approval`, 'success');
@@ -1629,13 +1703,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateLeaveRequestStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    const nowMs = Date.now();
     setState((prev) => ({
       ...prev,
       leaveRequests: prev.leaveRequests.map((r) =>
-        r.id === id ? { ...r, status, adminNote: adminNote ?? r.adminNote } : r
+        r.id === id
+          ? { ...r, status, adminNote: adminNote ?? r.adminNote, updatedAtMs: nowMs }
+          : r
       ),
     }));
-    pushToast(`Leave request marked ${status}`, status === 'approved' ? 'success' : 'info');
+    pushToast(
+      `Leave request ${status === 'approved' ? 'Accepted' : status === 'rejected' ? 'Declined' : 'updated'}`,
+      status === 'approved' ? 'success' : 'info'
+    );
   };
 
   const deleteLeaveRequest = (id: string) => {
@@ -1654,6 +1734,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `reg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       status: 'pending',
       createdAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
     setState((prev) => ({
       ...prev,
@@ -1664,6 +1745,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateRegularizationStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    const nowMs = Date.now();
     setState((prev) => {
       const target = prev.regularizationRequests.find((r) => r.id === id);
       let nextAttendance = prev.attendance;
@@ -1671,7 +1753,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (target && status === 'approved') {
         const hours = Math.max(0.5, calcHoursBetween(target.requestedCheckIn, target.requestedCheckOut));
         const existingIdx = prev.attendance.findIndex(
-          (a) => a.shopId === target.shopId && a.staffId === target.staffId && a.date === target.date
+          (a) => a.staffId === target.staffId && a.date === target.date
         );
         const member = prev.staff.find((s) => s.id === target.staffId);
         const otHours = calcOvertimeHours(target.requestedCheckOut, member?.shiftCheckOut || '18:00');
@@ -1688,6 +1770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   overtimeHours: otHours,
                   overtimePay: otPay,
                   status: hours < 4 ? 'half_day' : 'present',
+                  updatedAtMs: nowMs,
                 }
               : a
           );
@@ -1705,6 +1788,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             overtimeHours: otHours,
             overtimePay: otPay,
             status: hours < 4 ? 'half_day' : 'present',
+            updatedAtMs: nowMs,
           };
           nextAttendance = [newRec, ...prev.attendance];
         }
@@ -1714,7 +1798,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         attendance: nextAttendance,
         regularizationRequests: prev.regularizationRequests.map((r) =>
-          r.id === id ? { ...r, status, adminNote: adminNote ?? r.adminNote } : r
+          r.id === id
+            ? { ...r, status, adminNote: adminNote ?? r.adminNote, updatedAtMs: nowMs }
+            : r
         ),
       };
     });
@@ -1734,6 +1820,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `clm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       status: 'pending',
       createdAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
     setState((prev) => ({ ...prev, staffClaims: [claim, ...prev.staffClaims] }));
     pushToast(
@@ -1746,13 +1833,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateStaffClaimStatus = (id: string, status: RequestStatus, adminNote?: string) => {
+    const nowMs = Date.now();
     setState((prev) => ({
       ...prev,
       staffClaims: prev.staffClaims.map((c) =>
-        c.id === id ? { ...c, status, adminNote: adminNote ?? c.adminNote } : c
+        c.id === id
+          ? { ...c, status, adminNote: adminNote ?? c.adminNote, updatedAtMs: nowMs }
+          : c
       ),
     }));
-    pushToast(`Request marked ${status}`, status === 'approved' ? 'success' : 'info');
+    pushToast(
+      `Claim ${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'updated'}`,
+      status === 'approved' ? 'success' : 'info'
+    );
   };
 
   const deleteStaffClaim = (id: string) => {
@@ -1768,6 +1861,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...taskInput,
       id: `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       createdAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
     setState((prev) => ({ ...prev, staffTasks: [task, ...prev.staffTasks] }));
     pushToast(`Task "${task.title}" added`, 'success');
@@ -1775,10 +1869,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateStaffTaskStatus = (id: string, status: StaffTaskStatus) => {
+    const nowMs = Date.now();
     setState((prev) => ({
       ...prev,
-      staffTasks: prev.staffTasks.map((t) => (t.id === id ? { ...t, status } : t)),
+      staffTasks: prev.staffTasks.map((t) =>
+        t.id === id ? { ...t, status, updatedAtMs: nowMs } : t
+      ),
     }));
+    pushToast(
+      status === 'done'
+        ? 'Task marked as Done!'
+        : status === 'in_progress'
+          ? 'Task moved to In Progress'
+          : 'Task moved to To Do',
+      status === 'done' ? 'success' : 'info'
+    );
   };
 
   const deleteStaffTask = (id: string) => {
@@ -1792,18 +1897,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const submitStaffEodReport = (
     reportInput: Omit<StaffEodReport, 'id' | 'submittedAt'>
   ): StaffEodReport => {
+    const nowMs = Date.now();
     const report: StaffEodReport = {
       ...reportInput,
-      id: `eod-${reportInput.staffId}-${reportInput.date}-${Date.now()}`,
-      submittedAt: new Date().toISOString(),
+      id: `eod-${reportInput.staffId}-${reportInput.date}`,
+      submittedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
     };
     setState((prev) => ({
       ...prev,
       staffEodReports: [
         report,
-        ...prev.staffEodReports.filter(
-          (e) => !(e.staffId === reportInput.staffId && e.date === reportInput.date)
-        ),
+        ...prev.staffEodReports.filter((e) => e.id !== report.id),
       ],
     }));
     pushToast('Daily work report submitted', 'success');
@@ -1818,6 +1923,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       readByStaffIds: [],
       createdAt: todayISODate(),
+      updatedAtMs: Date.now(),
     };
     setState((prev) => ({ ...prev, announcements: [ann, ...prev.announcements] }));
     pushToast('Notice published to all staff', 'success');
@@ -1825,11 +1931,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const markAnnouncementRead = (announcementId: string, staffId: string) => {
+    const nowMs = Date.now();
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) =>
         a.id === announcementId && !a.readByStaffIds.includes(staffId)
-          ? { ...a, readByStaffIds: [...a.readByStaffIds, staffId] }
+          ? { ...a, readByStaffIds: [...a.readByStaffIds, staffId], updatedAtMs: nowMs }
           : a
       ),
     }));

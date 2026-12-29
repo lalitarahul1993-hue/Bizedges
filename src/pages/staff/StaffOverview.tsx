@@ -4,6 +4,7 @@ import {
   Bell,
   Briefcase,
   CalendarDays,
+  CheckCircle2,
   CheckSquare,
   Clock,
   IndianRupee,
@@ -45,6 +46,7 @@ interface StaffOverviewProps {
   onCheckIn: () => void;
   onCheckOut: () => void;
   onNavigate: (tab: string) => void;
+  onMarkTaskDone?: (taskId: string) => void;
 }
 
 export function StaffOverview({
@@ -61,6 +63,7 @@ export function StaffOverview({
   onCheckIn,
   onCheckOut,
   onNavigate,
+  onMarkTaskDone,
 }: StaffOverviewProps) {
   const today = todayISODate();
   const monthKey = today.slice(0, 7);
@@ -331,17 +334,29 @@ export function StaffOverview({
                     Due {formatDateIN(task.dueDate)} · {task.status.replace('_', ' ')}
                   </div>
                 </div>
-                <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md shrink-0 ${
-                    task.priority === 'high'
-                      ? 'bg-rose-50 text-rose-700'
-                      : task.priority === 'medium'
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {task.priority}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                      task.priority === 'high'
+                        ? 'bg-rose-50 text-rose-700'
+                        : task.priority === 'medium'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {task.priority}
+                  </span>
+                  {onMarkTaskDone && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkTaskDone(task.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-md transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      Done
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
             {openTasksCount === 0 && (

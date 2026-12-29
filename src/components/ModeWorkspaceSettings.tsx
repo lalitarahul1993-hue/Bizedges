@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DatabaseBackup, Save, Settings2, Trash2 } from 'lucide-react';
+import { Save, Settings2, Trash2 } from 'lucide-react';
 import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { useApp } from '../context/AppContext';
 import { DARK_CARD_CLS, DARK_INPUT_CLS } from '../pages/ca/caUtils';
@@ -13,11 +13,9 @@ export function ModeWorkspaceSettings({ activeMode }: ModeWorkspaceSettingsProps
     caData,
     updateCaData,
     clearCaDemoData,
-    loadCaDemoData,
     clinicData,
     updateClinicData,
     clearClinicDemoData,
-    loadClinicDemoData,
   } = useWorkspaceMode();
   const { pushToast } = useApp();
 
@@ -46,22 +44,12 @@ export function ModeWorkspaceSettings({ activeMode }: ModeWorkspaceSettingsProps
   const handleClear = () => {
     if (activeMode === 'ca_tax') {
       clearCaDemoData();
-      pushToast('Cleared all CA & Tax demo data. Workspace is now clean.', 'info');
+      pushToast('Cleared all CA & Tax workspace records.', 'info');
     } else {
       clearClinicDemoData();
-      pushToast('Cleared all Doctor & Clinic demo data. Workspace is now clean.', 'info');
+      pushToast('Cleared all Doctor & Clinic workspace records.', 'info');
     }
     setConfirmClear(false);
-  };
-
-  const handleLoadSample = () => {
-    if (activeMode === 'ca_tax') {
-      loadCaDemoData();
-      pushToast('Loaded realistic Indian CA & Tax sample data.', 'success');
-    } else {
-      loadClinicDemoData();
-      pushToast('Loaded realistic Indian Doctor & Clinic sample data.', 'success');
-    }
   };
 
   return (
@@ -245,23 +233,15 @@ export function ModeWorkspaceSettings({ activeMode }: ModeWorkspaceSettingsProps
         </form>
       )}
 
-      {/* Demo Data Controls */}
+      {/* Workspace Reset Control */}
       <div className={`${DARK_CARD_CLS} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div>
-          <div className="text-sm font-bold text-white">Sample / Demo Data Management</div>
+          <div className="text-sm font-bold text-white">Reset Workspace Records</div>
           <p className="text-xs text-slate-400 mt-1">
-            Reset this workspace to start fresh with your real records, or reload Indian sample data for exploration.
+            Clear all records in this workspace to start completely fresh with real data.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-sky-500/15 text-sky-200 border border-sky-400/35 hover:bg-sky-500/25"
-          >
-            <DatabaseBackup className="w-3.5 h-3.5" />
-            Load Sample Data
-          </button>
           {!confirmClear ? (
             <button
               type="button"
@@ -269,7 +249,7 @@ export function ModeWorkspaceSettings({ activeMode }: ModeWorkspaceSettingsProps
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-500/15 text-rose-300 border border-rose-400/35 hover:bg-rose-500/25"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Clear Demo Data
+              Clear All Records
             </button>
           ) : (
             <div className="inline-flex items-center gap-1.5">

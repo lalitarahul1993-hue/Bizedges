@@ -245,22 +245,26 @@ export function StaffRequests({ shop, staff, myLeaves, myClaims }: StaffRequests
                       </div>
                       <p className="text-xs text-slate-600">{req.reason}</p>
                       {req.adminNote && (
-                        <p className="text-[11px] text-indigo-700 font-medium">
+                        <p className="text-[11px] text-indigo-800 font-medium bg-indigo-50 px-2 py-1 rounded-md mt-1 inline-block">
                           Admin Note: {req.adminNote}
                         </p>
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-[11px] font-semibold capitalize px-2.5 py-0.5 rounded-full ${
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                           req.status === 'approved'
-                            ? 'bg-emerald-50 text-emerald-700'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : req.status === 'rejected'
-                              ? 'bg-rose-50 text-rose-700'
-                              : 'bg-amber-50 text-amber-700'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {req.status}
+                        {req.status === 'approved'
+                          ? 'Accepted'
+                          : req.status === 'rejected'
+                            ? 'Declined'
+                            : 'Pending'}
                       </span>
                       {req.status === 'pending' && (
                         <button
@@ -412,22 +416,26 @@ export function StaffRequests({ shop, staff, myLeaves, myClaims }: StaffRequests
                       </div>
                       <p className="text-xs text-slate-600">{c.note}</p>
                       {c.adminNote && (
-                        <p className="text-[11px] text-indigo-700 font-medium">
+                        <p className="text-[11px] text-indigo-800 font-medium bg-indigo-50 px-2 py-1 rounded-md mt-1 inline-block">
                           Admin Note: {c.adminNote}
                         </p>
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-[11px] font-semibold capitalize px-2.5 py-0.5 rounded-full ${
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                           c.status === 'approved'
-                            ? 'bg-emerald-50 text-emerald-700'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : c.status === 'rejected'
-                              ? 'bg-rose-50 text-rose-700'
-                              : 'bg-amber-50 text-amber-700'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {c.status}
+                        {c.status === 'approved'
+                          ? 'Approved'
+                          : c.status === 'rejected'
+                            ? 'Rejected'
+                            : 'Pending'}
                       </span>
                       {c.status === 'pending' && (
                         <button

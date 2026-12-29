@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { CaWorkspaceData, ClinicWorkspaceData, WorkspaceMode } from '../types/modes';
 import {
-  buildCaSeedData,
-  buildClinicSeedData,
   buildEmptyCaData,
   buildEmptyClinicData,
+  stripCaDemoData,
+  stripClinicDemoData,
 } from '../data/modeSeedData';
 
 const MODE_KEY = 'royal_bizedge_workspace_mode_v1';
@@ -29,7 +29,7 @@ function loadCaData(): CaWorkspaceData {
     if (!raw) return buildEmptyCaData();
     const parsed = JSON.parse(raw) as Partial<CaWorkspaceData>;
     const defaults = buildEmptyCaData().firmProfile;
-    return {
+    return stripCaDemoData({
       firmProfile: { ...defaults, ...(parsed.firmProfile || {}) },
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
@@ -37,7 +37,7 @@ function loadCaData(): CaWorkspaceData {
       dscRecords: Array.isArray(parsed.dscRecords) ? parsed.dscRecords : [],
       invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
-    };
+    });
   } catch {
     return buildEmptyCaData();
   }
@@ -49,7 +49,7 @@ function loadClinicData(): ClinicWorkspaceData {
     if (!raw) return buildEmptyClinicData();
     const parsed = JSON.parse(raw) as Partial<ClinicWorkspaceData>;
     const defaults = buildEmptyClinicData().clinicProfile;
-    return {
+    return stripClinicDemoData({
       clinicProfile: { ...defaults, ...(parsed.clinicProfile || {}) },
       patients: Array.isArray(parsed.patients) ? parsed.patients : [],
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
@@ -57,7 +57,7 @@ function loadClinicData(): ClinicWorkspaceData {
       prescriptions: Array.isArray(parsed.prescriptions) ? parsed.prescriptions : [],
       receipts: Array.isArray(parsed.receipts) ? parsed.receipts : [],
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
-    };
+    });
   } catch {
     return buildEmptyClinicData();
   }
@@ -69,11 +69,9 @@ interface WorkspaceModeContextValue {
   caData: CaWorkspaceData;
   updateCaData: (updater: (prev: CaWorkspaceData) => CaWorkspaceData) => void;
   clearCaDemoData: () => void;
-  loadCaDemoData: () => void;
   clinicData: ClinicWorkspaceData;
   updateClinicData: (updater: (prev: ClinicWorkspaceData) => ClinicWorkspaceData) => void;
   clearClinicDemoData: () => void;
-  loadClinicDemoData: () => void;
   hydrateModeState: (payload: {
     mode?: WorkspaceMode;
     caData?: Partial<CaWorkspaceData>;
@@ -124,20 +122,12 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
     setCaData((prev) => buildEmptyCaData(prev.firmProfile));
   };
 
-  const loadCaDemoData = () => {
-    setCaData(buildCaSeedData());
-  };
-
   const updateClinicData = (updater: (prev: ClinicWorkspaceData) => ClinicWorkspaceData) => {
     setClinicData((prev) => updater(prev));
   };
 
   const clearClinicDemoData = () => {
     setClinicData((prev) => buildEmptyClinicData(prev.clinicProfile));
-  };
-
-  const loadClinicDemoData = () => {
-    setClinicData(buildClinicSeedData());
   };
 
   const hydrateModeState = (payload: {
@@ -163,30 +153,34 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
       setModeState(payload.mode);
     }
     if (payload.caData) {
-      setCaData((prev) => ({
-        firmProfile: payload.caData?.firmProfile
-          ? { ...prev.firmProfile, ...payload.caData.firmProfile }
-          : prev.firmProfile,
-        clients: mergeById(payload.caData?.clients, prev.clients),
-        tasks: mergeById(payload.caData?.tasks, prev.tasks),
-        documents: mergeById(payload.caData?.documents, prev.documents),
-        dscRecords: mergeById(payload.caData?.dscRecords, prev.dscRecords),
-        invoices: mergeById(payload.caData?.invoices, prev.invoices),
-        staff: mergeById(payload.caData?.staff, prev.staff),
-      }));
+      setCaData((prev) =>
+        stripCaDemoData({
+          firmProfile: payload.caData?.firmProfile
+            ? { ...prev.firmProfile, ...payload.caData.firmProfile }
+            : prev.firmProfile,
+          clients: mergeById(payload.caData?.clients, prev.clients),
+          tasks: mergeById(payload.caData?.tasks, prev.tasks),
+          documents: mergeById(payload.caData?.documents, prev.documents),
+          dscRecords: mergeById(payload.caData?.dscRecords, prev.dscRecords),
+          invoices: mergeById(payload.caData?.invoices, prev.invoices),
+          staff: mergeById(payload.caData?.staff, prev.staff),
+        })
+      );
     }
     if (payload.clinicData) {
-      setClinicData((prev) => ({
-        clinicProfile: payload.clinicData?.clinicProfile
-          ? { ...prev.clinicProfile, ...payload.clinicData.clinicProfile }
-          : prev.clinicProfile,
-        patients: mergeById(payload.clinicData?.patients, prev.patients),
-        queue: mergeById(payload.clinicData?.queue, prev.queue),
-        medicines: mergeById(payload.clinicData?.medicines, prev.medicines),
-        prescriptions: mergeById(payload.clinicData?.prescriptions, prev.prescriptions),
-        receipts: mergeById(payload.clinicData?.receipts, prev.receipts),
-        staff: mergeById(payload.clinicData?.staff, prev.staff),
-      }));
+      setClinicData((prev) =>
+        stripClinicDemoData({
+          clinicProfile: payload.clinicData?.clinicProfile
+            ? { ...prev.clinicProfile, ...payload.clinicData.clinicProfile }
+            : prev.clinicProfile,
+          patients: mergeById(payload.clinicData?.patients, prev.patients),
+          queue: mergeById(payload.clinicData?.queue, prev.queue),
+          medicines: mergeById(payload.clinicData?.medicines, prev.medicines),
+          prescriptions: mergeById(payload.clinicData?.prescriptions, prev.prescriptions),
+          receipts: mergeById(payload.clinicData?.receipts, prev.receipts),
+          staff: mergeById(payload.clinicData?.staff, prev.staff),
+        })
+      );
     }
   };
 
@@ -198,11 +192,9 @@ export function WorkspaceModeProvider({ children }: { children: React.ReactNode 
         caData,
         updateCaData,
         clearCaDemoData,
-        loadCaDemoData,
         clinicData,
         updateClinicData,
         clearClinicDemoData,
-        loadClinicDemoData,
         hydrateModeState,
       }}
     >

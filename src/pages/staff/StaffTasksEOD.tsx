@@ -242,13 +242,34 @@ export function StaffTasksEOD({
                       Due {formatDateIN(task.dueDate)} · Added by {task.createdBy}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {task.status !== 'done' ? (
+                      <button
+                        type="button"
+                        onClick={() => updateStaffTaskStatus(task.id, 'done')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Mark Done
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => updateStaffTaskStatus(task.id, 'in_progress')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        title="Click to reopen task"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Done · Reopen
+                      </button>
+                    )}
                     <select
                       value={task.status}
                       onChange={(e) =>
                         updateStaffTaskStatus(task.id, e.target.value as StaffTaskStatus)
                       }
-                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-white ${
+                      aria-label="Update task status"
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-white cursor-pointer ${
                         task.status === 'done'
                           ? 'border-emerald-300 text-emerald-700'
                           : task.status === 'in_progress'
@@ -264,7 +285,7 @@ export function StaffTasksEOD({
                       <button
                         type="button"
                         onClick={() => deleteStaffTask(task.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                         aria-label="Delete task"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

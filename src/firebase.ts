@@ -156,21 +156,35 @@ export interface CloudRecordEntry {
 const STRIPPED_SECRET_KEYS = new Set(['ownerPassword']);
 const IMAGE_BASE64_KEYS = new Set([
   'photoDataUrl',
-  'checkInPhoto',
-  'checkOutPhoto',
   'logoDataUrl',
 ]);
+const ATTENDANCE_PHOTO_KEYS = new Set([
+  'checkInPhoto',
+  'checkOutPhoto',
+]);
+const MAX_ATTENDANCE_PHOTO_CHARS = 120000;
 
 /**
- * Strips undefined values, plaintext passwords, and inline base64 images so
+ * Strips undefined values, plaintext passwords, and oversized inline base64 images so
  * outgoing Firestore records stay compact (<1MB) and comply with firestore.rules.
+ * Compact attendance selfie JPEGs (checkInPhoto / checkOutPhoto) are preserved so both
+ * Admin and Staff can view live proof across devices.
  */
-export function sanitizeForFirestore(value: unknown): unknown {
+export function sanitizeForFirestore(value: unknown, currentKey?: string): unknown {
   if (value === undefined) return undefined;
   if (value === null || typeof value === 'number' || typeof value === 'boolean') {
     return value;
   }
   if (typeof value === 'string') {
+    if (currentKey && ATTENDANCE_PHOTO_KEYS.has(currentKey)) {
+      if (value.startsWith('data:image/') && value.length <= MAX_ATTENDANCE_PHOTO_CHARS) {
+        return value;
+      }
+      if (!value.startsWith('data:') && value.length <= 8000) {
+        return value;
+      }
+      return undefined;
+    }
     return value.length > 8000 ? value.slice(0, 8000) : value;
   }
   if (Array.isArray(value)) {
@@ -189,7 +203,7 @@ export function sanitizeForFirestore(value: unknown): unknown {
       ) {
         continue;
       }
-      const cleaned = sanitizeForFirestore(rawVal);
+      const cleaned = sanitizeForFirestore(rawVal, key);
       if (cleaned !== undefined) {
         out[key] = cleaned;
       }
@@ -757,9 +771,9 @@ export async function upsertWorkforceItem(params: {
   data: Record<string, unknown>;
   updatedByRole: 'admin' | 'staff';
   deleted?: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   const { syncKey, ownerUid, shopId, staffId, collection: col, rawId, data, updatedByRole, deleted = false } = params;
-  if (!/^[a-f0-9]{64}$/.test(syncKey)) return;
+  if (!/^[a-f0-9]{64}$/.test(syncKey)) return false;
 
   const itemId = toSafeDocId(col, rawId);
   const ref = doc(db, 'workforce', syncKey, 'items', itemId);
@@ -799,8 +813,10 @@ export async function upsertWorkforceItem(params: {
         updatedAt: serverTimestamp(),
       });
     }
+    return true;
   } catch (error) {
     console.warn('Workforce sync write failed:', itemId, error);
+    return false;
   }
 }
 

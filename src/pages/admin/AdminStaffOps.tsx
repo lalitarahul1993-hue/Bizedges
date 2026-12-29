@@ -207,15 +207,27 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => updateLeaveRequestStatus(r.id, 'approved', decisionNotes[r.id]?.trim() || undefined)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                            onClick={() =>
+                              updateLeaveRequestStatus(
+                                r.id,
+                                'approved',
+                                decisionNotes[r.id]?.trim() || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3.5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg cursor-pointer transition"
                           >
                             <Check className="w-3.5 h-3.5" /> Accept
                           </button>
                           <button
                             type="button"
-                            onClick={() => updateLeaveRequestStatus(r.id, 'rejected', decisionNotes[r.id]?.trim() || undefined)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
+                            onClick={() =>
+                              updateLeaveRequestStatus(
+                                r.id,
+                                'rejected',
+                                decisionNotes[r.id]?.trim() || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3.5 py-2 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 active:scale-[0.98] rounded-lg cursor-pointer transition"
                           >
                             <X className="w-3.5 h-3.5" /> Decline
                           </button>
@@ -325,34 +337,62 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                     <div className="text-[11px] text-slate-400">{formatDateIN(c.date)}</div>
                     <div className="text-slate-600">{c.note}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:items-end gap-2 w-full sm:w-auto">
                     {c.status === 'pending' ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => updateStaffClaimStatus(c.id, 'approved')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                        >
-                          <Check className="w-3.5 h-3.5" /> Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateStaffClaimStatus(c.id, 'rejected')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg"
-                        >
-                          <X className="w-3.5 h-3.5" /> Reject
-                        </button>
+                        <input
+                          type="text"
+                          value={decisionNotes[c.id] || ''}
+                          onChange={(e) =>
+                            setDecisionNotes((prev) => ({ ...prev, [c.id]: e.target.value }))
+                          }
+                          placeholder="Optional note for staff..."
+                          className="w-full sm:w-52 px-2.5 py-1.5 text-[11px] border border-slate-300 rounded-lg"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateStaffClaimStatus(
+                                c.id,
+                                'approved',
+                                decisionNotes[c.id]?.trim() || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3.5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg cursor-pointer transition"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateStaffClaimStatus(
+                                c.id,
+                                'rejected',
+                                decisionNotes[c.id]?.trim() || undefined
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3.5 py-2 font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 active:scale-[0.98] rounded-lg cursor-pointer transition"
+                          >
+                            <X className="w-3.5 h-3.5" /> Reject
+                          </button>
+                        </div>
                       </>
                     ) : (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full font-semibold capitalize ${
-                          c.status === 'approved'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-rose-50 text-rose-700'
-                        }`}
-                      >
-                        {c.status}
-                      </span>
+                      <div className="text-right space-y-0.5">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full font-semibold capitalize ${
+                            c.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {c.status === 'approved' ? 'Approved' : 'Rejected'}
+                        </span>
+                        {c.adminNote && (
+                          <div className="text-[11px] text-slate-500">Note: {c.adminNote}</div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -449,8 +489,31 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
               <div className="divide-y divide-slate-100">
                 {shopTasks.map((t) => (
                   <div key={t.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-900">{t.title}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`font-bold ${
+                            t.status === 'done' ? 'line-through text-slate-400' : 'text-slate-900'
+                          }`}
+                        >
+                          {t.title}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            t.status === 'done'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : t.status === 'in_progress'
+                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {t.status === 'done'
+                            ? 'Done'
+                            : t.status === 'in_progress'
+                              ? 'In Progress'
+                              : 'To Do'}
+                        </span>
+                      </div>
                       {t.description && (
                         <div className="text-[11px] text-slate-600 mt-0.5">{t.description}</div>
                       )}
@@ -460,6 +523,15 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {t.status !== 'done' && (
+                        <button
+                          type="button"
+                          onClick={() => updateStaffTaskStatus(t.id, 'done')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" /> Done
+                        </button>
+                      )}
                       <select
                         value={t.status}
                         onChange={(e) =>
