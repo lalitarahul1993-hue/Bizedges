@@ -1193,9 +1193,28 @@ export function LandingPage() {
             <div className="md:col-span-3">
               <div className="text-sm font-semibold text-white mb-3">Client Support</div>
               <ul className="space-y-2 text-sm text-slate-400">
-                <li>support@royalbizedge.in</li>
-                <li className="tabular-nums">+91 731 408 2910</li>
-                <li>Vijay Nagar, Indore · India</li>
+                <li>
+                  <a
+                    href="mailto:royalbizedge@gmail.com"
+                    className="hover:text-sky-300 transition-colors"
+                  >
+                    royalbizedge@gmail.com
+                  </a>
+                </li>
+                <li className="tabular-nums">
+                  <a href="tel:+918447100282" className="hover:text-sky-300 transition-colors">
+                    +91 8447100282
+                  </a>
+                  ,{' '}
+                  <a href="tel:+919953018034" className="hover:text-sky-300 transition-colors">
+                    +91 9953018034
+                  </a>
+                </li>
+                <li className="leading-relaxed">
+                  Royal BizEdge Technologies
+                  <br />
+                  G-435 Old Seemapuri, Delhi 110095, India
+                </li>
                 <li className="inline-flex items-center gap-1 text-xs text-sky-400 pt-1">
                   <IndianRupee className="w-3.5 h-3.5" />
                   100% GST Ready Enterprise Software
@@ -1206,8 +1225,7 @@ export function LandingPage() {
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <div>
-              © {new Date().getFullYear()} Royal BizEdge Retail &amp; Enterprise Technologies Pvt.
-              Ltd. All rights reserved.
+              © {new Date().getFullYear()} Royal BizEdge Technologies. All rights reserved.
             </div>
             <div>Built for Indian Shops, Companies &amp; Factories</div>
           </div>

@@ -67,10 +67,15 @@ export function ContactUsPage() {
                   <Mail className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Email Desks</div>
-                  <div className="font-medium text-white mt-0.5">support@royalbizedge.in</div>
+                  <div className="text-xs text-slate-400">Email</div>
+                  <a
+                    href="mailto:royalbizedge@gmail.com"
+                    className="block font-medium text-white hover:text-sky-300 transition-colors mt-0.5"
+                  >
+                    royalbizedge@gmail.com
+                  </a>
                   <div className="text-xs text-slate-300 mt-0.5">
-                    Sales: sales@royalbizedge.in · Billing: billing@royalbizedge.in
+                    For support, sales, onboarding &amp; billing inquiries
                   </div>
                 </div>
               </div>
@@ -80,8 +85,16 @@ export function ContactUsPage() {
                   <Phone className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Phone &amp; WhatsApp Onboarding</div>
-                  <div className="font-mono font-semibold text-white mt-0.5">+91 731 408 2910</div>
+                  <div className="text-xs text-slate-400">Mobile &amp; WhatsApp Support</div>
+                  <div className="font-mono font-semibold text-white mt-0.5 flex flex-wrap gap-x-2">
+                    <a href="tel:+918447100282" className="hover:text-sky-300 transition-colors">
+                      +91 8447100282
+                    </a>
+                    <span className="text-slate-500">,</span>
+                    <a href="tel:+919953018034" className="hover:text-sky-300 transition-colors">
+                      +91 9953018034
+                    </a>
+                  </div>
                   <div className="text-xs text-slate-300 mt-0.5">
                     Priority assistance for retail, SME &amp; factory workspaces
                   </div>
@@ -108,12 +121,12 @@ export function ContactUsPage() {
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Registered Office</div>
+                  <div className="text-xs text-slate-400">Office Address</div>
                   <div className="font-medium text-white mt-0.5">
-                    Royal BizEdge Retail &amp; Enterprise Technologies Pvt. Ltd.
+                    Royal BizEdge Technologies
                   </div>
                   <div className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                    402 Orbit Corporate Tower, Vijay Nagar, Indore, Madhya Pradesh 452010, India
+                    G-435 Old Seemapuri, Delhi 110095, India
                   </div>
                 </div>
               </div>

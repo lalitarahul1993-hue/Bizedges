@@ -161,8 +161,7 @@ export function PublicPageLayout({
       <footer className="bg-[#02050C] border-t border-sky-400/15 text-slate-400 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
           <div>
-            © {new Date().getFullYear()} Royal BizEdge Retail &amp; Enterprise Technologies Pvt.
-            Ltd. All rights reserved.
+            © {new Date().getFullYear()} Royal BizEdge Technologies. All rights reserved.
           </div>
           <div className="flex flex-wrap items-center gap-5">
             {LEGAL_NAV.map((item) => (

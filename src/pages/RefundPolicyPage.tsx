@@ -122,9 +122,11 @@ export function RefundPolicyPage() {
           <div className="bg-[#040B18] border border-sky-400/15 rounded-xl p-4 text-xs sm:text-sm space-y-1">
             <div>
               Billing &amp; Refunds Desk:{' '}
-              <strong className="text-white">billing@royalbizedge.in</strong>
+              <strong className="text-white">royalbizedge@gmail.com</strong>
             </div>
-            <div>Support Helpline: +91 731 408 2910 (Mon–Sat, 9:30 AM – 7:00 PM IST)</div>
+            <div>
+              Support Helpline: +91 8447100282, +91 9953018034 (Mon–Sat, 9:30 AM – 7:00 PM IST)
+            </div>
             <div className="pt-2">
               You can also submit your request directly through our{' '}
               <Link to="/contact-us" className="text-sky-400 hover:underline font-medium">

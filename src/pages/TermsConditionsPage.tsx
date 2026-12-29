@@ -127,7 +127,7 @@ export function TermsConditionsPage() {
           </h2>
           <p>
             All software code, UI design, Royal BizEdge trademarks, and branding belong exclusively
-            to Royal BizEdge Retail &amp; Enterprise Technologies Pvt. Ltd. You retain 100%
+            to Royal BizEdge Technologies. You retain 100%
             ownership of all business records, invoices, product catalogs, CRM accounts, and
             employee data that you enter into your workspace.
           </p>
@@ -146,7 +146,7 @@ export function TermsConditionsPage() {
           </p>
           <p>
             These Terms &amp; Conditions are governed by the laws of India, and any disputes shall
-            be subject to the exclusive jurisdiction of the courts in Indore, Madhya Pradesh.
+            be subject to the exclusive jurisdiction of the courts in Delhi.
           </p>
         </section>
       </div>

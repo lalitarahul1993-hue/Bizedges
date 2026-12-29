@@ -13,7 +13,7 @@ export function PrivacyPolicyPage() {
         <section className="space-y-3">
           <h2 className="font-display font-bold text-xl text-white">1. Overview &amp; Scope</h2>
           <p>
-            Royal BizEdge Retail &amp; Enterprise Technologies Pvt. Ltd. (&ldquo;Royal BizEdge&rdquo;,
+            Royal BizEdge Technologies (&ldquo;Royal BizEdge&rdquo;,
             &ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;) operates a multi-tenant
             business management software platform designed for Indian retail shops, kirana stores,
             garment and stationery outlets, SMEs, corporate offices, and manufacturing factories.
@@ -137,14 +137,10 @@ export function PrivacyPolicyPage() {
             contact our Grievance &amp; Data Protection Desk:
           </p>
           <div className="bg-[#040B18] border border-sky-400/15 rounded-xl p-4 text-xs sm:text-sm space-y-1">
-            <div className="font-semibold text-white">
-              Royal BizEdge Retail &amp; Enterprise Technologies Pvt. Ltd.
-            </div>
-            <div>Email: support@royalbizedge.in</div>
-            <div>Phone: +91 731 408 2910 (Mon–Sat, 9:30 AM – 7:00 PM IST)</div>
-            <div>
-              Address: 402 Orbit Corporate Tower, Vijay Nagar, Indore, Madhya Pradesh 452010, India
-            </div>
+            <div className="font-semibold text-white">Royal BizEdge Technologies</div>
+            <div>Email: royalbizedge@gmail.com</div>
+            <div>Phone: +91 8447100282, +91 9953018034 (Mon–Sat, 9:30 AM – 7:00 PM IST)</div>
+            <div>Address: G-435 Old Seemapuri, Delhi 110095, India</div>
             <div className="pt-2">
               Or submit a direct request via our{' '}
               <Link to="/contact-us" className="text-sky-400 hover:underline font-medium">
