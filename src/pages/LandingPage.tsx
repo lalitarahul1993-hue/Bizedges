@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   Briefcase,
   Building2,
   Check,
+  CheckCircle2,
   ClipboardCheck,
   Factory,
   FilePlus2,
@@ -33,6 +35,19 @@ import { formatINR } from '../utils/formatters';
 import { LoginModal } from '../components/LoginModal';
 import { BrandLogo } from '../components/BrandLogo';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
+import { useApp } from '../context/AppContext';
+
+const RAZORPAY_STORAGE_KEY = 'royal_bizedge_last_payment';
+
+interface PaymentFeedbackState {
+  status: 'success' | 'error';
+  planId: Exclude<PlanId, 'free_trial'>;
+  planName: string;
+  amountInr: number;
+  paymentId?: string;
+  message: string;
+  savedToAccount?: boolean;
+}
 
 const HERO_3D_IMAGE = '/src/assets/images/hero_3d_command_hub_1797322215029.jpg';
 const FACTORY_IMAGE = '/src/assets/images/store_enterprise_factory_1797322214768.jpg';
@@ -216,6 +231,7 @@ const CLINIC_BENEFITS = [
 export function LandingPage() {
   const navigate = useNavigate();
   const { pendingGoogleRedirect, clearPendingGoogleRedirect } = useFirebaseSync();
+  const { activeShop, activatePaidPlan, pushToast } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [modalState, setModalState] = useState<{
     open: boolean;
@@ -232,6 +248,8 @@ export function LandingPage() {
   });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [heroTilt, setHeroTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+  const [paymentFeedback, setPaymentFeedback] = useState<PaymentFeedbackState | null>(null);
+  const [processingPlanId, setProcessingPlanId] = useState<PlanId | null>(null);
 
   useEffect(() => {
     if (!pendingGoogleRedirect) return;
@@ -259,6 +277,152 @@ export function LandingPage() {
     category: BusinessCategory = 'Kirana & General Store'
   ) => {
     setModalState({ open: true, tab, plan, category, googleUser: null });
+  };
+
+  const handleRazorpayCheckout = (plan: (typeof SUBSCRIPTION_PLANS)[number]) => {
+    if (plan.id === 'free_trial') {
+      openModal('trial', 'free_trial', 'Kirana & General Store');
+      return;
+    }
+
+    const paidPlanId = plan.id;
+    const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID?.trim();
+
+    if (!razorpayKey) {
+      const msg =
+        'Payment gateway key (VITE_RAZORPAY_KEY_ID) is not configured yet. Please add your Razorpay Key ID in environment variables and try again.';
+      setPaymentFeedback({
+        status: 'error',
+        planId: paidPlanId,
+        planName: plan.name,
+        amountInr: plan.priceMonthly,
+        message: msg,
+      });
+      pushToast('Razorpay key missing — payment could not be started.', 'error');
+      return;
+    }
+
+    if (!window.Razorpay) {
+      const msg =
+        'Unable to load Razorpay Checkout right now. Please check your internet connection or disable ad-blockers and try again.';
+      setPaymentFeedback({
+        status: 'error',
+        planId: paidPlanId,
+        planName: plan.name,
+        amountInr: plan.priceMonthly,
+        message: msg,
+      });
+      pushToast('Razorpay checkout script failed to load.', 'error');
+      return;
+    }
+
+    const amountInPaise = Math.round(plan.priceMonthly * 100);
+    setProcessingPlanId(paidPlanId);
+
+    try {
+      const rzp = new window.Razorpay({
+        key: razorpayKey,
+        amount: amountInPaise,
+        currency: 'INR',
+        name: 'Royal BizEdge',
+        description: `${plan.name} Plan — Monthly Subscription (₹${plan.priceMonthly})`,
+        prefill: activeShop
+          ? {
+              name: activeShop.ownerName,
+              email: activeShop.ownerEmail,
+              contact: activeShop.phone,
+            }
+          : undefined,
+        notes: {
+          planId: paidPlanId,
+          planName: plan.name,
+          amountInr: String(plan.priceMonthly),
+          ...(activeShop ? { shopId: activeShop.id } : {}),
+        },
+        theme: {
+          color: '#0EA5E9',
+        },
+        modal: {
+          escape: true,
+          backdropclose: false,
+          ondismiss: () => {
+            setProcessingPlanId(null);
+            setPaymentFeedback({
+              status: 'error',
+              planId: paidPlanId,
+              planName: plan.name,
+              amountInr: plan.priceMonthly,
+              message:
+                'Payment popup was closed before completion. No amount was deducted and your plan was not changed.',
+            });
+            pushToast('Payment cancelled.', 'info');
+          },
+        },
+        handler: (response) => {
+          setProcessingPlanId(null);
+          const paymentId = response.razorpay_payment_id;
+          const paymentRecord = {
+            planId: paidPlanId,
+            planName: plan.name,
+            amountInr: plan.priceMonthly,
+            paymentId,
+            paidAt: new Date().toISOString(),
+            shopId: activeShop?.id || null,
+          };
+
+          try {
+            window.localStorage.setItem(RAZORPAY_STORAGE_KEY, JSON.stringify(paymentRecord));
+          } catch {
+            // Ignore localStorage quota/privacy errors gracefully
+          }
+
+          if (activeShop) {
+            activatePaidPlan(activeShop.id, paidPlanId, paymentId);
+          } else {
+            pushToast(`Payment successful! ID: ${paymentId}`, 'success');
+          }
+
+          setPaymentFeedback({
+            status: 'success',
+            planId: paidPlanId,
+            planName: plan.name,
+            amountInr: plan.priceMonthly,
+            paymentId,
+            savedToAccount: Boolean(activeShop),
+            message: activeShop
+              ? `Your ${plan.name} Plan is now active and saved to your account.`
+              : `Your ${plan.name} Plan payment is recorded. Sign in or create your workspace to start using your plan immediately.`,
+          });
+        },
+      });
+
+      rzp.on('payment.failed', (failure) => {
+        setProcessingPlanId(null);
+        const desc =
+          failure?.error?.description ||
+          'The payment could not be completed. Please try again or use another payment method.';
+        setPaymentFeedback({
+          status: 'error',
+          planId: paidPlanId,
+          planName: plan.name,
+          amountInr: plan.priceMonthly,
+          message: desc,
+        });
+        pushToast(`Payment failed: ${desc}`, 'error');
+      });
+
+      rzp.open();
+    } catch {
+      setProcessingPlanId(null);
+      setPaymentFeedback({
+        status: 'error',
+        planId: paidPlanId,
+        planName: plan.name,
+        amountInr: plan.priceMonthly,
+        message: 'Something went wrong while opening Razorpay Checkout. Please try again.',
+      });
+      pushToast('Could not open Razorpay Checkout.', 'error');
+    }
   };
 
   const handleHeroPointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1095,20 +1259,17 @@ export function LandingPage() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    openModal(
-                      'trial',
-                      plan.id,
-                      plan.id === 'pro' ? 'Company, SME & Factory' : 'Kirana & General Store'
-                    )
-                  }
-                  className={`mt-8 w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors ${
+                  disabled={processingPlanId === plan.id}
+                  onClick={() => handleRazorpayCheckout(plan)}
+                  className={`mt-8 w-full py-3 px-4 rounded-lg text-sm font-bold transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                     plan.highlighted
                       ? 'bg-sky-400 hover:bg-sky-300 text-slate-950'
                       : 'bg-white/5 border border-sky-400/30 hover:border-sky-300 hover:bg-sky-400/10 text-white'
                   }`}
                 >
-                  Choose {plan.name} Plan
+                  {processingPlanId === plan.id
+                    ? 'Opening Checkout...'
+                    : `Choose ${plan.name} Plan`}
                 </button>
               </div>
             ))}
@@ -1231,6 +1392,99 @@ export function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {paymentFeedback && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white text-slate-900 w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    paymentFeedback.status === 'success'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-rose-100 text-rose-700'
+                  }`}
+                >
+                  {paymentFeedback.status === 'success' ? (
+                    <CheckCircle2 className="w-5 h-5" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-lg text-slate-900">
+                    {paymentFeedback.status === 'success'
+                      ? 'Payment Successful'
+                      : 'Payment Not Completed'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {paymentFeedback.planName} Plan · {formatINR(paymentFeedback.amountInr)}/month
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentFeedback(null)}
+                aria-label="Close payment status"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 leading-relaxed">{paymentFeedback.message}</p>
+
+            {paymentFeedback.paymentId && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs space-y-1">
+                <div className="text-emerald-800 font-medium">Razorpay Payment ID</div>
+                <div className="font-mono font-bold text-emerald-950 break-all">
+                  {paymentFeedback.paymentId}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              {paymentFeedback.status === 'success' ? (
+                paymentFeedback.savedToAccount ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentFeedback(null);
+                      navigate('/admin');
+                    }}
+                    className="px-4 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors"
+                  >
+                    Go to Dashboard
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const planId = paymentFeedback.planId;
+                      setPaymentFeedback(null);
+                      openModal(
+                        'trial',
+                        planId,
+                        planId === 'pro' ? 'Company, SME & Factory' : 'Kirana & General Store'
+                      );
+                    }}
+                    className="px-4 py-2.5 text-sm font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg transition-colors"
+                  >
+                    Continue to Workspace
+                  </button>
+                )
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setPaymentFeedback(null)}
+                className="px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {modalState.open && (
         <LoginModal

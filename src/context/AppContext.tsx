@@ -255,7 +255,11 @@ interface AppContextValue {
   // Super Admin & Subscription actions
   addShop: (input: AddShopInput) => { ok: boolean; shop?: Shop; error?: string };
   updateShopPlan: (shopId: string, plan: PlanId) => void;
-  activatePaidPlan: (shopId: string, plan: Exclude<PlanId, 'free_trial'>) => void;
+  activatePaidPlan: (
+    shopId: string,
+    plan: Exclude<PlanId, 'free_trial'>,
+    paymentId?: string
+  ) => void;
   extendShopExpiry: (shopId: string, extraDays: number) => void;
   expireShopTrialNow: (shopId: string) => void;
   toggleShopStatus: (shopId: string) => void;
@@ -999,7 +1003,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const activatePaidPlan = (shopId: string, plan: Exclude<PlanId, 'free_trial'>) => {
+  const activatePaidPlan = (
+    shopId: string,
+    plan: Exclude<PlanId, 'free_trial'>,
+    paymentId?: string
+  ) => {
     setState((prev) => ({
       ...prev,
       shops: prev.shops.map((s) =>
@@ -1011,12 +1019,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               expiryDate: offsetISODate(30),
               trialEndsAt: undefined,
               status: 'active',
+              ...(paymentId
+                ? {
+                    lastPaymentId: paymentId,
+                    lastPaymentAt: new Date().toISOString(),
+                  }
+                : {}),
             }
           : s
       ),
     }));
     pushToast(
-      `${plan.charAt(0).toUpperCase() + plan.slice(1)} Plan activated! All Royal BizEdge services are now live.`,
+      paymentId
+        ? `${plan.charAt(0).toUpperCase() + plan.slice(1)} Plan activated! Payment ID: ${paymentId}`
+        : `${plan.charAt(0).toUpperCase() + plan.slice(1)} Plan activated! All Royal BizEdge services are now live.`,
       'success'
     );
   };

@@ -67,6 +67,8 @@ export interface Shop {
   address: string;
   logoDataUrl?: string;
   invoiceFooter: string;
+  lastPaymentId?: string;
+  lastPaymentAt?: string;
 }
 
 export interface Product {
