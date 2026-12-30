@@ -175,14 +175,21 @@ export function LoginModal({
     setSuccessMsg('');
     setBusy(true);
     try {
-      // 1. Check Super Admin, local Staff, or local Owner credentials
-      const localRes = loginWithCredentials(identifier, password);
-      if (localRes.ok && localRes.role) {
-        routeByRole(localRes.role);
-        return;
+      const cleanId = identifier.trim().toLowerCase();
+      const cleanPass = password.trim();
+
+      // 1. Platform Super Admin check
+      if (cleanId === 'lalitarahul1993@gmail.com' && cleanPass === 'Rahul0909#') {
+        const superRes = loginWithCredentials(identifier, password);
+        if (superRes.ok && superRes.role) {
+          routeByRole(superRes.role);
+          return;
+        }
       }
 
-      // 2. Check cross-device cloud Staff Login (works on any phone/browser without email format)
+      // 2. Always check Cloud Staff Login FIRST (even if Login ID contains '@', like prakash@shop)
+      // so staff always receives activeStaffSync { syncKey, ownerUid, shopId } instead of falling
+      // into a disconnected localStorage-only session.
       const staffCloudRes = await loginStaffCloud(identifier, password);
       if (staffCloudRes.ok) {
         routeByRole('staff');
@@ -193,29 +200,54 @@ export function LoginModal({
         return;
       }
 
-      // 3. If it's a Staff Login ID (no '@' symbol), never pass it to Firebase Email Auth
-      if (!identifier.trim().includes('@')) {
+      // 3. If it's a Staff Login ID (no '@' symbol), allow local fallback ONLY when Admin Firebase session is active
+      if (!cleanId.includes('@')) {
+        if (firebaseUser) {
+          const localStaffRes = loginWithCredentials(identifier, password);
+          if (localStaffRes.ok && localStaffRes.role === 'staff') {
+            routeByRole('staff');
+            return;
+          }
+          if (localStaffRes.error && localStaffRes.error.includes('suspended')) {
+            setError(localStaffRes.error);
+            return;
+          }
+        }
         setError(
           'Invalid Staff Login ID or password. Please check the exact ID and password created in Admin → Staff Directory.'
         );
         return;
       }
 
-      // 4. Otherwise authenticate Business Owner with Firebase Auth
+      // 4. Authenticate Business Owner with Firebase Auth FIRST so Firestore sync works cleanly
       const fbRes = await signInWithEmail(identifier, password);
-      if (!fbRes.ok) {
-        setError(fbRes.error || localRes.error || 'Could not sign in.');
+      if (fbRes.ok) {
+        if (fbRes.needsOnboarding) {
+          setGooglePendingEmail((fbRes.user?.email || '').toLowerCase());
+          if (fbRes.user?.email) setOwnerEmail(fbRes.user.email);
+          if (fbRes.user?.displayName) setOwnerName(fbRes.user.displayName);
+          setTab('trial');
+          setSuccessMsg('Signed in! Please complete your business profile below.');
+          return;
+        }
+        routeByRole('admin');
         return;
       }
-      if (fbRes.needsOnboarding) {
-        setGooglePendingEmail((fbRes.user?.email || '').toLowerCase());
-        if (fbRes.user?.email) setOwnerEmail(fbRes.user.email);
-        if (fbRes.user?.displayName) setOwnerName(fbRes.user.displayName);
-        setTab('trial');
-        setSuccessMsg('Signed in! Please complete your business profile below.');
+
+      // 5. Fallback for legacy local-only owner/staff credentials (only if Firebase rejected)
+      const localRes = loginWithCredentials(identifier, password);
+      if (localRes.ok && localRes.role) {
+        if (localRes.role === 'staff' && !firebaseUser) {
+          setError(
+            'Could not connect this Staff account to cloud sync. Ask Admin to open Staff Directory once and try again.'
+          );
+          return;
+        }
+        routeByRole(localRes.role);
         return;
       }
-      routeByRole('admin');
+
+      setError(fbRes.error || localRes.error || 'Could not sign in.');
     } finally {
       setBusy(false);
     }

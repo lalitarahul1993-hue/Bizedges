@@ -172,8 +172,11 @@ const MAX_ATTENDANCE_PHOTO_CHARS = 120000;
  */
 export function sanitizeForFirestore(value: unknown, currentKey?: string): unknown {
   if (value === undefined) return undefined;
-  if (value === null || typeof value === 'number' || typeof value === 'boolean') {
+  if (value === null || typeof value === 'boolean') {
     return value;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
   }
   if (typeof value === 'string') {
     if (currentKey && ATTENDANCE_PHOTO_KEYS.has(currentKey)) {
@@ -548,11 +551,18 @@ export async function computeStaffCredentialKey(
     .join('');
 }
 
+export interface StaffLoginUpsertResult {
+  ok: boolean;
+  conflict?: boolean;
+  code?: string;
+  error?: string;
+}
+
 export async function upsertStaffLoginCloud(
   user: User,
   credentialKey: string,
   record: Omit<StaffCloudLoginRecord, 'ownerUid'>
-): Promise<boolean> {
+): Promise<StaffLoginUpsertResult> {
   const ref = doc(db, 'staffLogins', credentialKey);
   const payload = {
     ownerUid: user.uid,
@@ -573,14 +583,14 @@ export async function upsertStaffLoginCloud(
     roleTitle: String(record.roleTitle || 'Staff').slice(0, 120),
     department: String(record.department || 'Operations').slice(0, 120),
     loginId: String(record.loginId || '').trim().toLowerCase().slice(0, 120),
-    monthlySalary: Math.max(0, Number(record.monthlySalary) || 0),
+    monthlySalary: Math.max(0, Number.isFinite(Number(record.monthlySalary)) ? Number(record.monthlySalary) : 0),
     joinedDate: String(record.joinedDate || '').slice(0, 40),
     staffStatus: String(record.staffStatus || 'active').slice(0, 40),
     shiftCheckIn: String(record.shiftCheckIn || '09:30').slice(0, 20),
     shiftCheckOut: String(record.shiftCheckOut || '18:30').slice(0, 20),
-    lateGraceMinutes: Math.max(0, Number(record.lateGraceMinutes) || 0),
-    latePenaltyAmount: Math.max(0, Number(record.latePenaltyAmount) || 0),
-    overtimeRatePerHour: Math.max(0, Number(record.overtimeRatePerHour) || 0),
+    lateGraceMinutes: Math.max(0, Number.isFinite(Number(record.lateGraceMinutes)) ? Number(record.lateGraceMinutes) : 0),
+    latePenaltyAmount: Math.max(0, Number.isFinite(Number(record.latePenaltyAmount)) ? Number(record.latePenaltyAmount) : 0),
+    overtimeRatePerHour: Math.max(0, Number.isFinite(Number(record.overtimeRatePerHour)) ? Number(record.overtimeRatePerHour) : 0),
     syncKey: typeof record.syncKey === 'string' && /^[a-f0-9]{64}$/.test(record.syncKey) ? record.syncKey : '',
     updatedAt: serverTimestamp(),
   };
@@ -590,12 +600,26 @@ export async function upsertStaffLoginCloud(
     if (!snap.exists()) {
       await setDoc(ref, { ...payload, createdAt: serverTimestamp() }, { merge: true });
     } else {
+      const existingOwnerUid = String(snap.data()?.ownerUid || '');
+      if (existingOwnerUid && existingOwnerUid !== user.uid) {
+        return {
+          ok: false,
+          conflict: true,
+          code: 'credential-conflict',
+          error: `Login ID "${payload.loginId}" with this password is already used by another company. Change the ID or password so staff can sync.`,
+        };
+      }
       await updateDoc(ref, payload);
     }
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.warn('Could not sync staff login lookup:', credentialKey, error);
-    return false;
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : 'unknown';
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn('Could not sync staff login lookup:', credentialKey, code, message);
+    return { ok: false, code, error: message };
   }
 }
 
@@ -689,88 +713,122 @@ export async function getOrCreateWorkforceChannel(
   user: User,
   shopId: string
 ): Promise<string> {
-  const safeDocId = toSafeDocId('workforceChannels', shopId);
+  const safeShopId = shopId.slice(0, 120);
+  const safeDocId = toSafeDocId('workforceChannels', safeShopId);
   const channelRecRef = doc(db, 'users', user.uid, 'records', safeDocId);
   let syncKey = '';
   let recExists = false;
 
-  try {
-    const recSnap = await getDoc(channelRecRef);
-    recExists = recSnap.exists();
-    if (recExists) {
-      const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
-      if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
-        syncKey = existingData.syncKey;
-      }
+  // Read existing channel record — never blindly overwrite on a transient read error
+  const recSnap = await getDoc(channelRecRef);
+  recExists = recSnap.exists();
+  if (recExists) {
+    const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
+    if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
+      syncKey = existingData.syncKey;
     }
-  } catch {
-    // Will generate below if unreadable
   }
 
-  if (!syncKey) {
-    syncKey = generateRandomSyncKey();
-    if (recExists) {
-      // Existing record has invalid/empty syncKey: use updateDoc so createdAt remains immutable per firestore.rules
+  const persistSyncKey = async (nextKey: string, existsAlready: boolean) => {
+    if (existsAlready) {
       await updateDoc(channelRecRef, {
-        data: { shopId: shopId.slice(0, 120), syncKey },
+        data: { shopId: safeShopId, syncKey: nextKey },
         updatedAt: serverTimestamp(),
       });
-    } else {
-      // Ensure parent profile doc exists before writing subcollection record
-      const parentRef = doc(db, 'users', user.uid);
-      const parentSnap = await getDoc(parentRef);
-      const batch = writeBatch(db);
-      if (!parentSnap.exists()) {
-        const safeEmail = (user.email || '').trim().slice(0, 254);
-        const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
-        batch.set(
-          parentRef,
-          {
-            ownerId: user.uid,
-            email: safeEmail,
-            displayName: safeName,
-            workspaceMode: 'retail_factory',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      }
+      return;
+    }
+    const parentRef = doc(db, 'users', user.uid);
+    const parentSnap = await getDoc(parentRef);
+    const batch = writeBatch(db);
+    if (!parentSnap.exists()) {
+      const safeEmail = (user.email || '').trim().slice(0, 254);
+      const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
       batch.set(
-        channelRecRef,
+        parentRef,
         {
           ownerId: user.uid,
-          collection: 'workforceChannels',
-          data: { shopId: shopId.slice(0, 120), syncKey },
+          email: safeEmail,
+          displayName: safeName,
+          workspaceMode: 'retail_factory',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
-      await batch.commit();
+    }
+    batch.set(
+      channelRecRef,
+      {
+        ownerId: user.uid,
+        collection: 'workforceChannels',
+        data: { shopId: safeShopId, syncKey: nextKey },
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await batch.commit();
+  };
+
+  if (!syncKey) {
+    syncKey = generateRandomSyncKey();
+    try {
+      await persistSyncKey(syncKey, recExists);
+    } catch (error) {
+      // Handle race where another tab created the channel doc concurrently
+      const retrySnap = await getDoc(channelRecRef);
+      if (retrySnap.exists()) {
+        const retryData = retrySnap.data()?.data as { syncKey?: unknown } | undefined;
+        if (typeof retryData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(retryData.syncKey)) {
+          syncKey = retryData.syncKey;
+        } else {
+          await persistSyncKey(syncKey, true);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/records/${safeDocId}`);
+      }
     }
   }
 
-  // Ensure the shared /workforce/{syncKey} root metadata doc exists
-  const wfRef = doc(db, 'workforce', syncKey);
-  try {
+  // Ensure the shared /workforce/{syncKey} root metadata doc exists and matches this owner & shop
+  const ensureRootDoc = async (candidateKey: string): Promise<'ok' | 'mismatch'> => {
+    const wfRef = doc(db, 'workforce', candidateKey);
     const wfSnap = await getDoc(wfRef);
     if (!wfSnap.exists()) {
       await setDoc(
         wfRef,
         {
           ownerUid: user.uid,
-          shopId: shopId.slice(0, 120),
+          shopId: safeShopId,
           createdAt: serverTimestamp(),
         },
         { merge: true }
       );
+      return 'ok';
+    }
+    const existing = wfSnap.data();
+    if (existing?.ownerUid === user.uid && existing?.shopId === safeShopId) {
+      return 'ok';
+    }
+    return 'mismatch';
+  };
+
+  try {
+    const status = await ensureRootDoc(syncKey);
+    if (status === 'mismatch') {
+      const freshKey = generateRandomSyncKey();
+      await persistSyncKey(freshKey, true);
+      await ensureRootDoc(freshKey);
+      return freshKey;
     }
   } catch (error) {
-    // Verify whether another concurrent call created it for this owner
     try {
-      const checkSnap = await getDoc(wfRef);
-      if (checkSnap.exists() && checkSnap.data()?.ownerUid === user.uid) {
+      const checkSnap = await getDoc(doc(db, 'workforce', syncKey));
+      if (
+        checkSnap.exists() &&
+        checkSnap.data()?.ownerUid === user.uid &&
+        checkSnap.data()?.shopId === safeShopId
+      ) {
         return syncKey;
       }
     } catch {
@@ -782,6 +840,14 @@ export async function getOrCreateWorkforceChannel(
   return syncKey;
 }
 
+export interface WorkforceUpsertResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+}
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
 export async function upsertWorkforceItem(params: {
   syncKey: string;
   ownerUid: string;
@@ -792,9 +858,18 @@ export async function upsertWorkforceItem(params: {
   data: Record<string, unknown>;
   updatedByRole: 'admin' | 'staff';
   deleted?: boolean;
-}): Promise<boolean> {
+}): Promise<WorkforceUpsertResult> {
   const { syncKey, ownerUid, shopId, staffId, collection: col, rawId, data, updatedByRole, deleted = false } = params;
-  if (!/^[a-f0-9]{64}$/.test(syncKey)) return false;
+  if (!/^[a-f0-9]{64}$/.test(syncKey)) {
+    return { ok: false, code: 'invalid-channel', message: 'Missing or invalid live sync key.' };
+  }
+  if (!VALID_ID_RE.test(ownerUid)) {
+    return { ok: false, code: 'missing-owner', message: 'Missing company owner ID on sync channel. Please sign in again.' };
+  }
+  const safeShopId = String(shopId || '').slice(0, 120);
+  if (!safeShopId) {
+    return { ok: false, code: 'missing-shop', message: 'Missing shop ID.' };
+  }
 
   const itemId = toSafeDocId(col, rawId);
   const ref = doc(db, 'workforce', syncKey, 'items', itemId);
@@ -810,7 +885,7 @@ export async function upsertWorkforceItem(params: {
           ref,
           {
             ownerUid,
-            shopId: shopId.slice(0, 120),
+            shopId: safeShopId,
             staffId: (staffId || '').slice(0, 120),
             collection: col,
             itemId,
@@ -822,10 +897,10 @@ export async function upsertWorkforceItem(params: {
           },
           { merge: true }
         );
-      } catch {
+      } catch (createErr) {
         // Concurrent create may have happened between getDoc and setDoc — retry as updateDoc
         const retrySnap = await getDoc(ref);
-        if (!retrySnap.exists()) throw new Error('Workforce item create failed');
+        if (!retrySnap.exists()) throw createErr;
         const existingData = (retrySnap.data()?.data || {}) as Record<string, unknown>;
         const mergedData = deleted
           ? boundedData
@@ -851,10 +926,15 @@ export async function upsertWorkforceItem(params: {
         updatedAt: serverTimestamp(),
       });
     }
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.warn('Workforce sync write failed:', itemId, error);
-    return false;
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : 'unknown';
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn('Workforce sync write failed:', itemId, code, message);
+    return { ok: false, code, message };
   }
 }
 

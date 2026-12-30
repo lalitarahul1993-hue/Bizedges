@@ -16,7 +16,7 @@ import type {
   StaffMember,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { formatDateIN, formatTime12h, todayISODate } from '../../utils/formatters';
+import { formatDateIN, formatTime12h, getEffectiveLateInfo, todayISODate } from '../../utils/formatters';
 
 interface StaffAttendanceCalendarProps {
   shop: Shop;
@@ -116,14 +116,15 @@ export function StaffAttendanceCalendar({
       let title = iso;
 
       if (att) {
+        const lateInfo = getEffectiveLateInfo(att, staff);
         if (att.status === 'half_day') {
           code = 'HD';
           cls = 'bg-amber-50 border-amber-300 text-amber-900';
           title = `Half-Day (${att.totalHours.toFixed(1)}h)`;
-        } else if (att.lateMinutes > 0) {
+        } else if (lateInfo.lateMinutes > 0) {
           code = 'L';
           cls = 'bg-orange-50 border-orange-300 text-orange-900';
-          title = `Present - Late ${att.lateMinutes}m`;
+          title = `Present - Late ${lateInfo.lateMinutes}m`;
         } else {
           code = 'P';
           cls = 'bg-emerald-50 border-emerald-300 text-emerald-900';
@@ -146,7 +147,7 @@ export function StaffAttendanceCalendar({
       cells.push({ day: d, iso, code, cls, title });
     }
     return cells;
-  }, [firstDayWeekday, daysInMonth, year, monthIdx, attMap, approvedLeaveDates, today]);
+  }, [firstDayWeekday, daysInMonth, year, monthIdx, attMap, approvedLeaveDates, today, staff]);
 
   const handleSubmitReg = (e: React.FormEvent) => {
     e.preventDefault();

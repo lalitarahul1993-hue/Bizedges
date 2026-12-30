@@ -123,9 +123,13 @@ function loadState(): PersistedState {
       staffTasks: Array.isArray(parsed.staffTasks) ? parsed.staffTasks : [],
       staffEodReports: Array.isArray(parsed.staffEodReports) ? parsed.staffEodReports : [],
       announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-      activeStaffSync: parsed.activeStaffSync?.syncKey && parsed.activeStaffSync?.shopId
-        ? parsed.activeStaffSync
-        : null,
+      activeStaffSync:
+        parsed.activeStaffSync?.syncKey &&
+        /^[a-f0-9]{64}$/.test(parsed.activeStaffSync.syncKey) &&
+        parsed.activeStaffSync?.ownerUid &&
+        parsed.activeStaffSync?.shopId
+          ? parsed.activeStaffSync
+          : null,
       session: parsed.session ?? null,
     };
   } catch {
@@ -210,6 +214,7 @@ interface AppContextValue {
     sessionOverride?: AuthSession | null
   ) => void;
   setActiveSession: (session: AuthSession | null) => void;
+  setActiveStaffSync: (sync: { syncKey: string; ownerUid: string; shopId: string } | null) => void;
   loginStaffFromCloud: (
     record: {
       ownerUid?: string;
@@ -701,6 +706,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveSession = (session: AuthSession | null) => {
     setState((prev) => ({ ...prev, session }));
+  };
+
+  const setActiveStaffSync = (
+    sync: { syncKey: string; ownerUid: string; shopId: string } | null
+  ) => {
+    setState((prev) => ({ ...prev, activeStaffSync: sync }));
   };
 
   const mergeWorkforceItems = (items: WorkforceCloudItem[]) => {
@@ -2132,6 +2143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         registerShopAndLogin,
         hydrateCloudState,
         setActiveSession,
+        setActiveStaffSync,
         loginStaffFromCloud,
         mergeWorkforceItems,
         recoverPassword,

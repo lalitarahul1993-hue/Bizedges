@@ -212,6 +212,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     session,
     hydrateCloudState,
     setActiveSession,
+    setActiveStaffSync,
     loginStaffFromCloud,
     mergeWorkforceItems,
     logout,
@@ -231,6 +232,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const [hydrationDoneTick, setHydrationDoneTick] = useState(0);
   const [readyWfChannelKey, setReadyWfChannelKey] = useState('');
   const [wfRetryTick, setWfRetryTick] = useState(0);
+  const [wfPushRetryTick, setWfPushRetryTick] = useState(0);
   const [staffSyncRetryTick, setStaffSyncRetryTick] = useState(0);
 
   // Keep latest local shops & session inside refs so async auth callbacks never read stale closures
@@ -258,6 +260,9 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const wfFirstPushDoneRef = useRef<Set<string>>(new Set());
   const wfSuppressPushUntilRef = useRef<number>(0);
   const legacyDemoDeleteIdsRef = useRef<string[]>([]);
+  const staffConflictWarnedRef = useRef<Set<string>>(new Set());
+  const lastWfErrorToastRef = useRef<number>(0);
+  const staffHealAttemptedRef = useRef<Set<string>>(new Set());
 
   // Mirror latest local workforce updatedAtMs so incoming onSnapshot events never stomp newer local edits
   const latestLocalWfTsRef = useRef<Map<string, number>>(new Map());
@@ -810,9 +815,21 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           if (prevHash === hash) {
             nextKeys.set(credKey, hash);
           } else {
-            const ok = await upsertStaffLoginCloud(firebaseUser, credKey, payload);
-            if (ok) {
+            const res = await upsertStaffLoginCloud(firebaseUser, credKey, payload);
+            if (res.ok) {
               nextKeys.set(credKey, hash);
+              staffConflictWarnedRef.current.delete(credKey);
+            } else if (res.conflict) {
+              // Do not loop infinitely on a cross-company credential collision
+              nextKeys.set(credKey, hash);
+              if (!staffConflictWarnedRef.current.has(credKey)) {
+                staffConflictWarnedRef.current.add(credKey);
+                pushToast(
+                  res.error ||
+                    `Login ID "${payload.loginId}" + password is already in use by another company. Change it so staff can sync.`,
+                  'warning'
+                );
+              }
             } else {
               hadFailure = true;
               if (prevHash) {
@@ -851,14 +868,63 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       window.clearTimeout(timer);
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, staff, shops, ownerSyncKeys, staffSyncRetryTick]);
+  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, staff, shops, ownerSyncKeys, staffSyncRetryTick, pushToast]);
+
+  // Self-heal stale staff sessions (logged in before cloud sync key was stored)
+  useEffect(() => {
+    if (!authReady || firebaseUser || session?.role !== 'staff') return;
+    const hasValidSync = Boolean(
+      activeStaffSync?.syncKey &&
+        /^[a-f0-9]{64}$/.test(activeStaffSync.syncKey) &&
+        activeStaffSync?.ownerUid &&
+        /^[a-zA-Z0-9_-]{1,128}$/.test(activeStaffSync.ownerUid) &&
+        activeStaffSync?.shopId === session.shopId
+    );
+    if (hasValidSync) return;
+    const localMember = staff.find((st) => st.id === session.userId);
+    if (!localMember?.loginId || !localMember?.password) return;
+    const attemptKey = `${localMember.id}::${localMember.loginId}::${localMember.password}`;
+    if (staffHealAttemptedRef.current.has(attemptKey)) return;
+    staffHealAttemptedRef.current.add(attemptKey);
+
+    let cancelled = false;
+    void (async () => {
+      const record = await lookupStaffLoginCloud(localMember.loginId, localMember.password);
+      if (
+        !cancelled &&
+        record?.syncKey &&
+        /^[a-f0-9]{64}$/.test(record.syncKey) &&
+        record.ownerUid &&
+        /^[a-zA-Z0-9_-]{1,128}$/.test(record.ownerUid) &&
+        record.shopId
+      ) {
+        setActiveStaffSync({
+          syncKey: record.syncKey,
+          ownerUid: record.ownerUid,
+          shopId: record.shopId,
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, session, activeStaffSync, staff, setActiveStaffSync]);
 
   // Real-time bidirectional subscription on /workforce/{syncKey}/items for both Admin and Staff.
   // Works across separate devices AND on the same browser/phone even if Admin's Firebase session is still active.
+  const hasValidStaffSync = Boolean(
+    activeStaffSync?.syncKey &&
+      /^[a-f0-9]{64}$/.test(activeStaffSync.syncKey) &&
+      activeStaffSync?.ownerUid &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(activeStaffSync.ownerUid) &&
+      activeStaffSync?.shopId
+  );
+
   const activeChannelKey =
     session?.role === 'admin' && firebaseUser && session.shopId && ownerSyncKeys[session.shopId]
       ? `${session.shopId}::${ownerSyncKeys[session.shopId]}::${firebaseUser.uid}::admin`
-      : session?.role === 'staff' && activeStaffSync?.syncKey && activeStaffSync.shopId
+      : session?.role === 'staff' && hasValidStaffSync && activeStaffSync
       ? `${activeStaffSync.shopId}::${activeStaffSync.syncKey}::${activeStaffSync.ownerUid}::staff`
       : session?.role === 'staff' && firebaseUser && session.shopId && ownerSyncKeys[session.shopId]
       ? `${session.shopId}::${ownerSyncKeys[session.shopId]}::${firebaseUser.uid}::staff`
@@ -946,6 +1012,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     const role = roleStr === 'admin' ? 'admin' : 'staff';
     const currentStaffId = role === 'staff' ? session?.userId || '' : '';
 
+    let retryTimer: number | undefined;
     const delay = Math.max(120, wfSuppressPushUntilRef.current - Date.now());
     const timer = window.setTimeout(async () => {
       const localMap = new Map<
@@ -989,10 +1056,11 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
       // 1. Upsert created or modified records; only cache hash AFTER write succeeds
       let hadWriteFailure = false;
+      let firstErrorCode = '';
       for (const [mapKey, entry] of localMap.entries()) {
         const knownHash = wfKnownHashesRef.current.get(mapKey);
         if (knownHash === entry.hash) continue;
-        const ok = await upsertWorkforceItem({
+        const res = await upsertWorkforceItem({
           syncKey,
           ownerUid,
           shopId,
@@ -1003,7 +1071,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           updatedByRole: role,
           deleted: false,
         });
-        if (ok) {
+        if (res.ok) {
           wfKnownHashesRef.current.set(mapKey, entry.hash);
           wfItemSnapshotRef.current.set(mapKey, {
             col: entry.col,
@@ -1013,10 +1081,25 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           });
         } else {
           hadWriteFailure = true;
+          if (!firstErrorCode) firstErrorCode = res.code || 'unknown';
         }
       }
       if (hadWriteFailure) {
-        pushToast('Could not sync workforce update to cloud. Check connection and retry.', 'warning');
+        const now = Date.now();
+        if (now - lastWfErrorToastRef.current > 12000) {
+          lastWfErrorToastRef.current = now;
+          const detail =
+            firstErrorCode && firstErrorCode !== 'unknown'
+              ? ` (${firstErrorCode})`
+              : '';
+          pushToast(
+            `Could not sync workforce update to cloud${detail}. Retrying automatically...`,
+            'warning'
+          );
+        }
+        retryTimer = window.setTimeout(() => {
+          setWfPushRetryTick((n) => n + 1);
+        }, 4000);
       }
 
       // 2. Soft-delete records removed locally (never on first push after connect, and max 10 at once)
@@ -1038,9 +1121,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
       if (wfDeletes.length <= 10) {
         for (const { mapKey, meta } of wfDeletes) {
-          wfKnownHashesRef.current.set(mapKey, '__DELETED__');
-          wfItemSnapshotRef.current.delete(mapKey);
-          await upsertWorkforceItem({
+          const delRes = await upsertWorkforceItem({
             syncKey,
             ownerUid,
             shopId,
@@ -1051,14 +1132,22 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             updatedByRole: role,
             deleted: true,
           });
+          if (delRes.ok) {
+            wfKnownHashesRef.current.set(mapKey, '__DELETED__');
+            wfItemSnapshotRef.current.delete(mapKey);
+          }
         }
       }
     }, delay);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
   }, [
     activeChannelKey,
     readyWfChannelKey,
+    wfPushRetryTick,
     session?.userId,
     leaveRequests,
     regularizationRequests,
@@ -1068,6 +1157,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     announcements,
     attendance,
     salarySlips,
+    pushToast,
   ]);
 
   const signInWithGoogle = useCallback(async () => {
@@ -1177,6 +1267,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     wfItemSnapshotRef.current = new Map();
     wfReadyChannelsRef.current = new Set();
     wfFirstPushDoneRef.current = new Set();
+    staffConflictWarnedRef.current = new Set();
+    staffHealAttemptedRef.current = new Set();
     latestLocalWfTsRef.current = new Map();
     cloudLoadedSuccessfullyRef.current = null;
     skipDeletesOnNextPushRef.current = true;
