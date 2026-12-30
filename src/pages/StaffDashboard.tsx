@@ -43,6 +43,7 @@ import {
   formatDateIN,
   formatINR,
   formatTime12h,
+  getEffectiveLateInfo,
   isShopAccessBlocked,
   isShopPaidExpired,
   isShopPaymentPending,
@@ -726,19 +727,26 @@ export function StaffDashboard() {
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right text-xs whitespace-nowrap">
-                          {rec.latePenalty > 0 && (
-                            <div className="text-rose-700 font-medium">
-                              Late -{formatINR(rec.latePenalty)}
-                            </div>
-                          )}
-                          {rec.overtimePay > 0 && (
-                            <div className="text-emerald-700 font-medium">
-                              OT +{formatINR(rec.overtimePay)} ({rec.overtimeHours}h)
-                            </div>
-                          )}
-                          {rec.latePenalty === 0 && rec.overtimePay === 0 && (
-                            <span className="text-slate-400">Regular</span>
-                          )}
+                          {(() => {
+                            const lateInfo = getEffectiveLateInfo(rec, currentStaff);
+                            return (
+                              <>
+                                {lateInfo.latePenalty > 0 && (
+                                  <div className="text-rose-700 font-medium">
+                                    Late -{formatINR(lateInfo.latePenalty)} ({lateInfo.lateMinutes}m)
+                                  </div>
+                                )}
+                                {rec.overtimePay > 0 && (
+                                  <div className="text-emerald-700 font-medium">
+                                    OT +{formatINR(rec.overtimePay)} ({rec.overtimeHours}h)
+                                  </div>
+                                )}
+                                {lateInfo.latePenalty === 0 && rec.overtimePay === 0 && (
+                                  <span className="text-slate-400">Regular</span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}

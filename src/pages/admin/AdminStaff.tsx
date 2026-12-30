@@ -16,7 +16,13 @@ import {
 } from 'lucide-react';
 import type { AttendanceRecord, SalarySlip, Shop, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { formatDateIN, formatINR, formatTime12h, todayISODate } from '../../utils/formatters';
+import {
+  formatDateIN,
+  formatINR,
+  formatTime12h,
+  getEffectiveLateInfo,
+  todayISODate,
+} from '../../utils/formatters';
 import { AdminStaffOps } from './AdminStaffOps';
 
 interface AdminStaffProps {
@@ -126,8 +132,14 @@ export function AdminStaff({
       if (rec.status === 'half_day') return sum + 0.5;
       return sum;
     }, 0);
-    const lates = monthLogs.filter((r) => (r.lateMinutes || 0) > 0).length;
-    const penaltySum = monthLogs.reduce((sum, r) => sum + (r.latePenalty || 0), 0);
+    const targetMember = staffById.get(targetId);
+    const lates = monthLogs.filter(
+      (r) => getEffectiveLateInfo(r, targetMember).lateMinutes > 0
+    ).length;
+    const penaltySum = monthLogs.reduce(
+      (sum, r) => sum + getEffectiveLateInfo(r, targetMember).latePenalty,
+      0
+    );
     const otHours =
       Math.round(monthLogs.reduce((sum, r) => sum + (r.overtimeHours || 0), 0) * 100) / 100;
     const otPay = monthLogs.reduce((sum, r) => sum + (r.overtimePay || 0), 0);
@@ -137,7 +149,7 @@ export function AdminStaff({
     setLatePenaltyTotal(String(penaltySum));
     setOvertimeHoursTotal(String(otHours));
     setOvertimePayTotal(String(otPay));
-  }, [showSlipModal, slipStaffId, slipMonthKey, attendance, staff]);
+  }, [showSlipModal, slipStaffId, slipMonthKey, attendance, staff, staffById]);
 
   const filteredAttendance = useMemo(() => {
     const sorted = [...attendance].sort((a, b) => b.date.localeCompare(a.date));
@@ -186,7 +198,10 @@ export function AdminStaff({
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
     setStaffError('');
-    if (!name.trim() || !phone.trim() || !loginId.trim()) return;
+    if (!name.trim() || !phone.trim() || !loginId.trim()) {
+      setStaffError('Please enter staff name, mobile number, and login ID.');
+      return;
+    }
 
     const payload = {
       name: name.trim(),
@@ -496,6 +511,7 @@ export function AdminStaff({
               <tbody className="divide-y divide-slate-100 text-sm tabular-nums">
                 {filteredAttendance.map((rec) => {
                   const member = staffById.get(rec.staffId);
+                  const lateInfo = getEffectiveLateInfo(rec, member);
                   return (
                     <tr key={rec.id} className="hover:bg-slate-50/60">
                       <td className="py-3 px-4">
@@ -508,9 +524,9 @@ export function AdminStaff({
                         <div className="font-mono font-medium text-slate-800">
                           {formatTime12h(rec.checkIn)}
                         </div>
-                        {rec.lateMinutes > 0 ? (
+                        {lateInfo.lateMinutes > 0 ? (
                           <div className="text-[11px] text-rose-700 font-medium">
-                            {rec.lateMinutes}m late (-{formatINR(rec.latePenalty)})
+                            {lateInfo.lateMinutes}m late (-{formatINR(lateInfo.latePenalty)})
                           </div>
                         ) : (
                           <div className="text-[11px] text-emerald-700">On time</div>

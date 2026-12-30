@@ -61,35 +61,58 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
 
   // Optional Admin decision notes keyed by request ID
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+  const [taskError, setTaskError] = useState('');
 
   useEffect(() => {
-    if (!taskStaffId && staff[0]?.id) {
+    if (staff.length === 0) {
+      if (taskStaffId) setTaskStaffId('');
+      return;
+    }
+    if (!taskStaffId || !staff.some((s) => s.id === taskStaffId)) {
       setTaskStaffId(staff[0].id);
     }
   }, [staff, taskStaffId]);
 
   const shopLeaves = useMemo(
-    () => leaveRequests.filter((r) => r.shopId === shop.id),
+    () =>
+      leaveRequests
+        .filter((r) => r.shopId === shop.id)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0) || b.createdAt.localeCompare(a.createdAt)),
     [leaveRequests, shop.id]
   );
   const shopRegs = useMemo(
-    () => regularizationRequests.filter((r) => r.shopId === shop.id),
+    () =>
+      regularizationRequests
+        .filter((r) => r.shopId === shop.id)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0) || b.createdAt.localeCompare(a.createdAt)),
     [regularizationRequests, shop.id]
   );
   const shopClaims = useMemo(
-    () => staffClaims.filter((c) => c.shopId === shop.id),
+    () =>
+      staffClaims
+        .filter((c) => c.shopId === shop.id)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0) || b.createdAt.localeCompare(a.createdAt)),
     [staffClaims, shop.id]
   );
   const shopTasks = useMemo(
-    () => staffTasks.filter((t) => t.shopId === shop.id),
+    () =>
+      staffTasks
+        .filter((t) => t.shopId === shop.id)
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0) || b.createdAt.localeCompare(a.createdAt)),
     [staffTasks, shop.id]
   );
   const shopEods = useMemo(
-    () => staffEodReports.filter((e) => e.shopId === shop.id).sort((a, b) => b.date.localeCompare(a.date)),
+    () =>
+      staffEodReports
+        .filter((e) => e.shopId === shop.id)
+        .sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAtMs || 0) - (a.updatedAtMs || 0)),
     [staffEodReports, shop.id]
   );
   const shopNotices = useMemo(
-    () => announcements.filter((a) => a.shopId === shop.id).sort((a, b) => b.date.localeCompare(a.date)),
+    () =>
+      announcements
+        .filter((a) => a.shopId === shop.id)
+        .sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAtMs || 0) - (a.updatedAtMs || 0)),
     [announcements, shop.id]
   );
 
@@ -100,9 +123,17 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
 
   const handleAssignTask = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetId = taskStaffId || staff[0]?.id;
+    setTaskError('');
+    const targetId = staff.some((s) => s.id === taskStaffId) ? taskStaffId : staff[0]?.id;
     const member = staff.find((s) => s.id === targetId);
-    if (!member || !taskTitle.trim()) return;
+    if (!member) {
+      setTaskError('Add a staff member first before assigning a task.');
+      return;
+    }
+    if (!taskTitle.trim()) {
+      setTaskError('Please enter a task title.');
+      return;
+    }
     addStaffTask({
       shopId: shop.id,
       assignedToStaffId: member.id,
@@ -112,7 +143,7 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
       priority: taskPriority,
       dueDate: taskDue,
       status: 'todo',
-      createdBy: 'Admin',
+      createdBy: shop.ownerName || 'Admin',
     });
     setTaskTitle('');
     setTaskDesc('');
@@ -470,6 +501,11 @@ export function AdminStaffOps({ shop, staff }: AdminStaffOpsProps) {
                 />
               </div>
             </div>
+            {taskError && (
+              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                {taskError}
+              </p>
+            )}
             <button
               type="submit"
               disabled={staff.length === 0}

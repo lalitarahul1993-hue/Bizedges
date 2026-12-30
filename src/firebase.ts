@@ -552,7 +552,7 @@ export async function upsertStaffLoginCloud(
   user: User,
   credentialKey: string,
   record: Omit<StaffCloudLoginRecord, 'ownerUid'>
-): Promise<void> {
+): Promise<boolean> {
   const ref = doc(db, 'staffLogins', credentialKey);
   const payload = {
     ownerUid: user.uid,
@@ -592,8 +592,10 @@ export async function upsertStaffLoginCloud(
     } else {
       await updateDoc(ref, payload);
     }
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `staffLogins/${credentialKey}`);
+    console.warn('Could not sync staff login lookup:', credentialKey, error);
+    return false;
   }
 }
 
@@ -690,10 +692,12 @@ export async function getOrCreateWorkforceChannel(
   const safeDocId = toSafeDocId('workforceChannels', shopId);
   const channelRecRef = doc(db, 'users', user.uid, 'records', safeDocId);
   let syncKey = '';
+  let recExists = false;
 
   try {
     const recSnap = await getDoc(channelRecRef);
-    if (recSnap.exists()) {
+    recExists = recSnap.exists();
+    if (recExists) {
       const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
       if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
         syncKey = existingData.syncKey;
@@ -705,38 +709,46 @@ export async function getOrCreateWorkforceChannel(
 
   if (!syncKey) {
     syncKey = generateRandomSyncKey();
-    // Ensure parent profile doc exists before writing subcollection record
-    const parentRef = doc(db, 'users', user.uid);
-    const parentSnap = await getDoc(parentRef);
-    const batch = writeBatch(db);
-    if (!parentSnap.exists()) {
-      const safeEmail = (user.email || '').trim().slice(0, 254);
-      const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
+    if (recExists) {
+      // Existing record has invalid/empty syncKey: use updateDoc so createdAt remains immutable per firestore.rules
+      await updateDoc(channelRecRef, {
+        data: { shopId: shopId.slice(0, 120), syncKey },
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      // Ensure parent profile doc exists before writing subcollection record
+      const parentRef = doc(db, 'users', user.uid);
+      const parentSnap = await getDoc(parentRef);
+      const batch = writeBatch(db);
+      if (!parentSnap.exists()) {
+        const safeEmail = (user.email || '').trim().slice(0, 254);
+        const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
+        batch.set(
+          parentRef,
+          {
+            ownerId: user.uid,
+            email: safeEmail,
+            displayName: safeName,
+            workspaceMode: 'retail_factory',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
       batch.set(
-        parentRef,
+        channelRecRef,
         {
           ownerId: user.uid,
-          email: safeEmail,
-          displayName: safeName,
-          workspaceMode: 'retail_factory',
+          collection: 'workforceChannels',
+          data: { shopId: shopId.slice(0, 120), syncKey },
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
+      await batch.commit();
     }
-    batch.set(
-      channelRecRef,
-      {
-        ownerId: user.uid,
-        collection: 'workforceChannels',
-        data: { shopId: shopId.slice(0, 120), syncKey },
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
   }
 
   // Ensure the shared /workforce/{syncKey} root metadata doc exists
@@ -755,6 +767,15 @@ export async function getOrCreateWorkforceChannel(
       );
     }
   } catch (error) {
+    // Verify whether another concurrent call created it for this owner
+    try {
+      const checkSnap = await getDoc(wfRef);
+      if (checkSnap.exists() && checkSnap.data()?.ownerUid === user.uid) {
+        return syncKey;
+      }
+    } catch {
+      // fall through to error handler
+    }
     handleFirestoreError(error, OperationType.WRITE, `workforce/${syncKey}`);
   }
 
@@ -784,22 +805,39 @@ export async function upsertWorkforceItem(params: {
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(
-        ref,
-        {
-          ownerUid,
-          shopId: shopId.slice(0, 120),
+      try {
+        await setDoc(
+          ref,
+          {
+            ownerUid,
+            shopId: shopId.slice(0, 120),
+            staffId: (staffId || '').slice(0, 120),
+            collection: col,
+            itemId,
+            data: boundedData,
+            updatedByRole,
+            deleted,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // Concurrent create may have happened between getDoc and setDoc — retry as updateDoc
+        const retrySnap = await getDoc(ref);
+        if (!retrySnap.exists()) throw new Error('Workforce item create failed');
+        const existingData = (retrySnap.data()?.data || {}) as Record<string, unknown>;
+        const mergedData = deleted
+          ? boundedData
+          : Object.fromEntries(Object.entries({ ...existingData, ...boundedData }).slice(0, 44));
+        await updateDoc(ref, {
           staffId: (staffId || '').slice(0, 120),
-          collection: col,
-          itemId,
-          data: boundedData,
+          data: mergedData,
           updatedByRole,
           deleted,
-          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+        });
+      }
     } else {
       const existingData = (snap.data()?.data || {}) as Record<string, unknown>;
       const mergedData = deleted

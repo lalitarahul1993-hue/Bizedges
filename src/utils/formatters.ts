@@ -70,6 +70,24 @@ export function calcOvertimeHours(
   return Math.round((diffMin / 60) * 100) / 100;
 }
 
+export function getEffectiveLateInfo(
+  rec: { checkIn?: string; lateMinutes?: number; latePenalty?: number },
+  member?: { shiftCheckIn?: string; lateGraceMinutes?: number; latePenaltyAmount?: number } | null
+): { lateMinutes: number; latePenalty: number } {
+  const recordedMin = Math.max(0, Number(rec.lateMinutes) || 0);
+  const recordedPen = Math.max(0, Number(rec.latePenalty) || 0);
+  const shiftIn = member?.shiftCheckIn;
+  const grace = Math.max(0, Number(member?.lateGraceMinutes) || 0);
+  const penaltyAmt = Math.max(0, Number(member?.latePenaltyAmount) || 0);
+
+  const liveMin = shiftIn && rec.checkIn ? calcLateMinutes(rec.checkIn, shiftIn, grace) : 0;
+  const lateMinutes = recordedMin > 0 ? recordedMin : liveMin;
+  const latePenalty =
+    recordedPen > 0 ? recordedPen : lateMinutes > 0 && penaltyAmt > 0 ? penaltyAmt : 0;
+
+  return { lateMinutes, latePenalty };
+}
+
 export function formatDateIN(isoDate: string): string {
   if (!isoDate) return '-';
   const parts = isoDate.split('-');

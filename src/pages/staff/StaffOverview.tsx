@@ -28,6 +28,7 @@ import {
   formatDateIN,
   formatINR,
   formatTime12h,
+  getEffectiveLateInfo,
   parseTimeToMinutes,
   todayISODate,
 } from '../../utils/formatters';
@@ -96,12 +97,12 @@ export function StaffOverview({
     const logs = myAttendance.filter((a) => a.date.startsWith(monthKey));
     const daysPresent = logs.reduce((s, a) => s + (a.status === 'half_day' ? 0.5 : a.status === 'present' ? 1 : 0), 0);
     const totalHours = Math.round(logs.reduce((s, a) => s + (a.totalHours || 0), 0) * 10) / 10;
-    const latePenalty = logs.reduce((s, a) => s + (a.latePenalty || 0), 0);
+    const latePenalty = logs.reduce((s, a) => s + getEffectiveLateInfo(a, staff).latePenalty, 0);
     const overtimePay = logs.reduce((s, a) => s + (a.overtimePay || 0), 0);
     const estimatedPay = Math.max(0, Math.round((staff.monthlySalary / 26) * daysPresent + overtimePay - latePenalty));
     const attendancePct = Math.min(100, Math.round((daysPresent / 26) * 100));
     return { daysPresent, totalHours, latePenalty, overtimePay, estimatedPay, attendancePct };
-  }, [myAttendance, monthKey, staff.monthlySalary]);
+  }, [myAttendance, monthKey, staff]);
 
   const openTasksCount = myTasks.filter((t) => t.status !== 'done').length;
   const pendingLeavesCount = myLeaves.filter((l) => l.status === 'pending').length;

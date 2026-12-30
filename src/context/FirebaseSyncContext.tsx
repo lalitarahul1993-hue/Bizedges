@@ -226,6 +226,12 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const [cloudError, setCloudError] = useState('');
   const [pendingGoogleRedirect, setPendingGoogleRedirect] = useState<PendingGoogleRedirect | null>(null);
   const [ownerSyncKeys, setOwnerSyncKeys] = useState<Record<string, string>>({});
+  // Real React state mirroring hydration & realtime channel readiness so effects ALWAYS re-run reliably
+  const [loadedUid, setLoadedUid] = useState<string | null>(null);
+  const [hydrationDoneTick, setHydrationDoneTick] = useState(0);
+  const [readyWfChannelKey, setReadyWfChannelKey] = useState('');
+  const [wfRetryTick, setWfRetryTick] = useState(0);
+  const [staffSyncRetryTick, setStaffSyncRetryTick] = useState(0);
 
   // Keep latest local shops & session inside refs so async auth callbacks never read stale closures
   const shopsRef = useRef(shops);
@@ -481,6 +487,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           initialLoadedUidRef.current = user.uid;
           cloudLoadedSuccessfullyRef.current = user.uid;
           skipDeletesOnNextPushRef.current = true;
+          setLoadedUid(user.uid);
           setCloudStatus('synced');
           return { hasShop: Boolean(resolvedShop) };
         } catch (err) {
@@ -508,6 +515,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           window.requestAnimationFrame(() => {
             window.requestAnimationFrame(() => {
               hydratingRef.current = false;
+              setHydrationDoneTick((n) => n + 1);
             });
           });
           hydrateInFlightRef.current = null;
@@ -570,6 +578,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         caTrackedRef.current = false;
         clinicTrackedRef.current = false;
         setOwnerSyncKeys({});
+        setLoadedUid(null);
+        setReadyWfChannelKey('');
         setCloudStatus('idle');
         setCloudError('');
         setAuthReady(true);
@@ -587,7 +597,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   // Debounced diff-based push to Firestore under users/{uid}/records
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
-    if (cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
+    if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
     if (hydratingRef.current) return;
 
     if (debounceTimerRef.current) {
@@ -689,16 +699,18 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         window.clearTimeout(debounceTimerRef.current);
       }
     };
-  }, [authReady, firebaseUser, mode, buildLocalRecordMap]);
+  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, mode, buildLocalRecordMap]);
 
-  // Ensure every owner shop has a real-time workforce syncKey channel
+  // Ensure every owner shop has a real-time workforce syncKey channel (with automatic retry on transient failure)
   useEffect(() => {
     if (!authReady || !firebaseUser || shops.length === 0) return;
-    if (cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
+    if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
     let cancelled = false;
+    let retryTimer: number | undefined;
 
     void (async () => {
       const updates: Record<string, string> = {};
+      let hadFailure = false;
       for (const s of shops) {
         if (ownerSyncKeys[s.id]) continue;
         try {
@@ -707,33 +719,61 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             updates[s.id] = key;
           }
         } catch (err) {
+          hadFailure = true;
           console.warn('Could not initialize workforce channel for shop:', s.id, err);
         }
       }
       if (!cancelled && Object.keys(updates).length > 0) {
         setOwnerSyncKeys((prev) => ({ ...prev, ...updates }));
       }
+      if (!cancelled && hadFailure) {
+        retryTimer = window.setTimeout(() => {
+          setWfRetryTick((n) => n + 1);
+        }, 2500);
+      }
     })();
 
     return () => {
       cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [authReady, firebaseUser, shops, ownerSyncKeys]);
+  }, [authReady, firebaseUser, loadedUid, shops, ownerSyncKeys, wfRetryTick]);
 
   // Sync owner's staff login lookup entries to /staffLogins/{sha256(loginId::password)}
-  // including each shop's syncKey so staff can sign in and sync live from any phone or browser.
+  // ALWAYS ensures the shop's syncKey exists first so staff never get a dead empty syncKey.
   useEffect(() => {
     if (!authReady || !firebaseUser || hydratingRef.current) return;
-    if (cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
+    if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
     if (shops.length === 0) return;
 
+    let cancelled = false;
+    let retryTimer: number | undefined;
+
     const timer = window.setTimeout(async () => {
+      if (cancelled) return;
       const nextKeys = new Map<string, string>();
+      const newChannelUpdates: Record<string, string> = {};
+      let hadFailure = false;
 
       for (const member of staff) {
         if (!member.loginId || !member.password) continue;
         const parentShop = shops.find((s) => s.id === member.shopId);
         if (!parentShop) continue;
+
+        let shopSyncKey = ownerSyncKeys[parentShop.id] || newChannelUpdates[parentShop.id] || '';
+        if (!shopSyncKey) {
+          try {
+            const ensuredKey = await getOrCreateWorkforceChannel(firebaseUser, parentShop.id);
+            if (ensuredKey) {
+              shopSyncKey = ensuredKey;
+              newChannelUpdates[parentShop.id] = ensuredKey;
+            }
+          } catch (err) {
+            hadFailure = true;
+            console.warn('Could not create workforce channel before syncing staff login:', parentShop.id, err);
+            continue;
+          }
+        }
 
         try {
           const credKey = await computeStaffCredentialKey(member.loginId, member.password);
@@ -755,55 +795,91 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             roleTitle: member.roleTitle,
             department: member.department || 'Operations',
             loginId: member.loginId.trim().toLowerCase(),
-            monthlySalary: member.monthlySalary,
+            monthlySalary: Number(member.monthlySalary) || 0,
             joinedDate: member.joinedDate,
             staffStatus: member.status,
             shiftCheckIn: member.shiftCheckIn || '09:30',
             shiftCheckOut: member.shiftCheckOut || '18:30',
-            lateGraceMinutes: member.lateGraceMinutes ?? 0,
-            latePenaltyAmount: member.latePenaltyAmount ?? 0,
-            overtimeRatePerHour: member.overtimeRatePerHour ?? 0,
-            syncKey: ownerSyncKeys[parentShop.id] || '',
+            lateGraceMinutes: Math.max(0, Number(member.lateGraceMinutes) || 0),
+            latePenaltyAmount: Math.max(0, Number(member.latePenaltyAmount) || 0),
+            overtimeRatePerHour: Math.max(0, Number(member.overtimeRatePerHour) || 0),
+            syncKey: shopSyncKey,
           };
           const hash = JSON.stringify(payload);
-          nextKeys.set(credKey, hash);
-          if (syncedStaffKeysRef.current.get(credKey) !== hash) {
-            await upsertStaffLoginCloud(firebaseUser, credKey, payload);
+          const prevHash = syncedStaffKeysRef.current.get(credKey);
+          if (prevHash === hash) {
+            nextKeys.set(credKey, hash);
+          } else {
+            const ok = await upsertStaffLoginCloud(firebaseUser, credKey, payload);
+            if (ok) {
+              nextKeys.set(credKey, hash);
+            } else {
+              hadFailure = true;
+              if (prevHash) {
+                nextKeys.set(credKey, prevHash);
+              }
+            }
           }
         } catch {
-          // Non-fatal; retry on next staff update
+          hadFailure = true;
         }
       }
 
-      for (const oldKey of syncedStaffKeysRef.current.keys()) {
-        if (!nextKeys.has(oldKey)) {
-          await deleteStaffLoginCloud(oldKey);
+      if (!cancelled && Object.keys(newChannelUpdates).length > 0) {
+        setOwnerSyncKeys((prev) => ({ ...prev, ...newChannelUpdates }));
+      }
+
+      // Only prune removed credentials when no write failed during this cycle
+      if (!cancelled && !hadFailure) {
+        for (const oldKey of syncedStaffKeysRef.current.keys()) {
+          if (!nextKeys.has(oldKey)) {
+            await deleteStaffLoginCloud(oldKey);
+          }
         }
       }
 
       syncedStaffKeysRef.current = nextKeys;
-    }, 1000);
+      if (!cancelled && hadFailure) {
+        retryTimer = window.setTimeout(() => {
+          setStaffSyncRetryTick((n) => n + 1);
+        }, 3000);
+      }
+    }, 350);
 
-    return () => window.clearTimeout(timer);
-  }, [authReady, firebaseUser, staff, shops, ownerSyncKeys]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, staff, shops, ownerSyncKeys, staffSyncRetryTick]);
 
-  // Real-time bidirectional subscription on /workforce/{syncKey}/items for both Admin and Staff
+  // Real-time bidirectional subscription on /workforce/{syncKey}/items for both Admin and Staff.
+  // Works across separate devices AND on the same browser/phone even if Admin's Firebase session is still active.
   const activeChannelKey =
-    firebaseUser && session?.role === 'admin' && session.shopId && ownerSyncKeys[session.shopId]
+    session?.role === 'admin' && firebaseUser && session.shopId && ownerSyncKeys[session.shopId]
       ? `${session.shopId}::${ownerSyncKeys[session.shopId]}::${firebaseUser.uid}::admin`
-      : !firebaseUser && session?.role === 'staff' && activeStaffSync?.syncKey && activeStaffSync.shopId
+      : session?.role === 'staff' && activeStaffSync?.syncKey && activeStaffSync.shopId
       ? `${activeStaffSync.shopId}::${activeStaffSync.syncKey}::${activeStaffSync.ownerUid}::staff`
+      : session?.role === 'staff' && firebaseUser && session.shopId && ownerSyncKeys[session.shopId]
+      ? `${session.shopId}::${ownerSyncKeys[session.shopId]}::${firebaseUser.uid}::staff`
       : '';
 
   useEffect(() => {
-    if (!activeChannelKey) return;
+    if (!activeChannelKey) {
+      setReadyWfChannelKey('');
+      return;
+    }
     const [shopId, syncKey] = activeChannelKey.split('::');
     if (!shopId || !syncKey) return;
+
+    let cancelled = false;
+    let retryTimer: number | undefined;
 
     const unsub = subscribeWorkforceItems(
       syncKey,
       shopId,
       (items) => {
+        if (cancelled) return;
         const nextKnown = new Map(wfKnownHashesRef.current);
         const nextUpdated = new Map(wfKnownUpdatedAtRef.current);
         const nextMeta = new Map(wfItemSnapshotRef.current);
@@ -837,23 +913,34 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         wfItemSnapshotRef.current = nextMeta;
         wfReadyChannelsRef.current.add(activeChannelKey);
         wfSuppressPushUntilRef.current = Date.now() + 120;
-        mergeWorkforceItems(items);
+        // CRITICAL: Trigger React state update even when a brand-new company has 0 items!
+        setReadyWfChannelKey(activeChannelKey);
+        if (items.length > 0) {
+          mergeWorkforceItems(items);
+        }
       },
       (err) => {
         console.warn('Workforce realtime subscription error:', err);
+        if (!cancelled) {
+          retryTimer = window.setTimeout(() => {
+            setWfRetryTick((n) => n + 1);
+          }, 3000);
+        }
       }
     );
 
     return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
       unsub();
     };
-  }, [activeChannelKey, mergeWorkforceItems]);
+  }, [activeChannelKey, mergeWorkforceItems, wfRetryTick]);
 
   // Push local workforce changes (leaves, claims, regularizations, tasks, EODs, notices, attendance, salary slips)
   // straight to the shared real-time channel so the other device receives them immediately.
   useEffect(() => {
     if (!activeChannelKey) return;
-    if (!wfReadyChannelsRef.current.has(activeChannelKey)) return;
+    if (readyWfChannelKey !== activeChannelKey && !wfReadyChannelsRef.current.has(activeChannelKey)) return;
 
     const [shopId, syncKey, ownerUid, roleStr] = activeChannelKey.split('::');
     const role = roleStr === 'admin' ? 'admin' : 'staff';
@@ -971,6 +1058,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     return () => window.clearTimeout(timer);
   }, [
     activeChannelKey,
+    readyWfChannelKey,
     session?.userId,
     leaveRequests,
     regularizationRequests,
@@ -1041,13 +1129,28 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
   const loginStaffCloud = useCallback(
     async (identifier: string, password: string) => {
-      const record = await lookupStaffLoginCloud(identifier, password);
+      let record = await lookupStaffLoginCloud(identifier, password);
       if (!record) {
         return { ok: false };
       }
-      return loginStaffFromCloud(record, password);
+      // Handle rare race where staff logs in seconds after Admin created the company/staff
+      if (!record.syncKey) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1400));
+        const retried = await lookupStaffLoginCloud(identifier, password);
+        if (retried) {
+          record = retried;
+        }
+      }
+      const res = loginStaffFromCloud(record, password);
+      if (res.ok && !record.syncKey) {
+        pushToast(
+          'Live sync channel is still initializing. Please ask Admin to refresh once, then re-login.',
+          'warning'
+        );
+      }
+      return res;
     },
-    [loginStaffFromCloud]
+    [loginStaffFromCloud, pushToast]
   );
 
   const sendPasswordReset = useCallback(async (email: string) => {
@@ -1077,6 +1180,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     latestLocalWfTsRef.current = new Map();
     cloudLoadedSuccessfullyRef.current = null;
     skipDeletesOnNextPushRef.current = true;
+    setLoadedUid(null);
+    setReadyWfChannelKey('');
     setOwnerSyncKeys({});
     logout();
   }, [logout]);

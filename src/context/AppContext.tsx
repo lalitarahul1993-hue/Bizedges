@@ -843,6 +843,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       plan: planId,
       monthlyFee: PLAN_FEES[planId] ?? 0,
       status: record.shopStatus === 'suspended' ? 'suspended' : 'active',
+      paymentStatus: planId === 'free_trial' ? 'trial' : 'paid',
       createdAt: todayISODate(),
       expiryDate: record.shopExpiryDate || offsetISODate(30),
       trialEndsAt: record.shopTrialEndsAt || undefined,
@@ -890,7 +891,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeStaffSync:
         record.syncKey && /^[a-f0-9]{64}$/.test(record.syncKey) && record.ownerUid
           ? { syncKey: record.syncKey, ownerUid: record.ownerUid, shopId: hydratedShop.id }
-          : prev.activeStaffSync,
+          : null,
     }));
 
     pushToast(`Signed in as ${hydratedStaff.name}`, 'success');
@@ -1303,14 +1304,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateStaffMember = (staffId: string, updates: Partial<StaffMember>) => {
-    setState((prev) => ({
-      ...prev,
-      staff: prev.staff.map((st) => (st.id === staffId ? { ...st, ...updates } : st)),
-      session:
-        prev.session && prev.session.role === 'staff' && prev.session.userId === staffId && updates.name
-          ? { ...prev.session, name: updates.name }
-          : prev.session,
-    }));
+    const today = todayISODate();
+    const nowMs = Date.now();
+    const shiftRuleChanged =
+      updates.shiftCheckIn !== undefined ||
+      updates.shiftCheckOut !== undefined ||
+      updates.lateGraceMinutes !== undefined ||
+      updates.latePenaltyAmount !== undefined ||
+      updates.overtimeRatePerHour !== undefined;
+
+    setState((prev) => {
+      const nextStaff = prev.staff.map((st) => (st.id === staffId ? { ...st, ...updates } : st));
+      const updatedMember = nextStaff.find((st) => st.id === staffId);
+      const nextAttendance =
+        shiftRuleChanged && updatedMember
+          ? prev.attendance.map((rec) => {
+              if (rec.staffId !== staffId || rec.date !== today) return rec;
+              const lateMinutes = calcLateMinutes(
+                rec.checkIn,
+                updatedMember.shiftCheckIn || '09:30',
+                Math.max(0, Number(updatedMember.lateGraceMinutes) || 0)
+              );
+              const latePenalty =
+                lateMinutes > 0 ? Math.max(0, Number(updatedMember.latePenaltyAmount) || 0) : 0;
+              const overtimeHours = rec.checkOut
+                ? calcOvertimeHours(rec.checkOut, updatedMember.shiftCheckOut || '18:30')
+                : rec.overtimeHours;
+              const overtimePay = rec.checkOut
+                ? Math.round(overtimeHours * Math.max(0, Number(updatedMember.overtimeRatePerHour) || 0))
+                : rec.overtimePay;
+              return { ...rec, lateMinutes, latePenalty, overtimeHours, overtimePay, updatedAtMs: nowMs };
+            })
+          : prev.attendance;
+
+      return {
+        ...prev,
+        staff: nextStaff,
+        attendance: nextAttendance,
+        session:
+          prev.session && prev.session.role === 'staff' && prev.session.userId === staffId && updates.name
+            ? { ...prev.session, name: updates.name }
+            : prev.session,
+      };
+    });
     pushToast('Staff details updated', 'success');
   };
 
@@ -1326,14 +1362,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
     const nowMs = Date.now();
-    const member = state.staff.find((s) => s.id === staffId);
 
-    const lateMinutes = calcLateMinutes(
+    const currentMember = state.staff.find((s) => s.id === staffId);
+    const alreadyExists = state.attendance.some((a) => a.staffId === staffId && a.date === today);
+    if (alreadyExists) {
+      pushToast('You have already checked in for today.', 'info');
+      return;
+    }
+
+    const previewLateMinutes = calcLateMinutes(
       nowTime,
-      member?.shiftCheckIn || '09:00',
-      member?.lateGraceMinutes ?? 0
+      currentMember?.shiftCheckIn || '09:30',
+      Math.max(0, Number(currentMember?.lateGraceMinutes) || 0)
     );
-    const latePenalty = lateMinutes > 0 ? member?.latePenaltyAmount || 0 : 0;
+    const previewLatePenalty =
+      previewLateMinutes > 0 ? Math.max(0, Number(currentMember?.latePenaltyAmount) || 0) : 0;
 
     setState((prev) => {
       const exists = prev.attendance.find(
@@ -1342,6 +1385,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (exists) {
         return prev;
       }
+      const member = prev.staff.find((s) => s.id === staffId);
+      const lateMinutes = calcLateMinutes(
+        nowTime,
+        member?.shiftCheckIn || '09:30',
+        Math.max(0, Number(member?.lateGraceMinutes) || 0)
+      );
+      const latePenalty =
+        lateMinutes > 0 ? Math.max(0, Number(member?.latePenaltyAmount) || 0) : 0;
+
       const newRec: AttendanceRecord = {
         id: `att-${staffId}-${today}`,
         shopId,
@@ -1361,9 +1413,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ...prev, attendance: [newRec, ...prev.attendance] };
     });
 
-    if (lateMinutes > 0) {
+    if (previewLateMinutes > 0) {
       pushToast(
-        `Checked in at ${nowTime} (${lateMinutes} min late · Penalty ₹${latePenalty})`,
+        `Checked in at ${nowTime} (${previewLateMinutes} min late · Penalty ₹${previewLatePenalty})`,
         'warning'
       );
     } else {
@@ -1375,12 +1427,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const today = todayISODate();
     const nowTime = currentTimeHHMM();
     const nowMs = Date.now();
-    const member = state.staff.find((s) => s.id === staffId);
+    const currentMember = state.staff.find((s) => s.id === staffId);
 
-    const overtimeHours = calcOvertimeHours(nowTime, member?.shiftCheckOut || '18:00');
-    const overtimePay = Math.round(overtimeHours * (member?.overtimeRatePerHour || 0));
+    const previewOtHours = calcOvertimeHours(nowTime, currentMember?.shiftCheckOut || '18:30');
+    const previewOtPay = Math.round(
+      previewOtHours * Math.max(0, Number(currentMember?.overtimeRatePerHour) || 0)
+    );
 
     setState((prev) => {
+      const member = prev.staff.find((s) => s.id === staffId);
+      const overtimeHours = calcOvertimeHours(nowTime, member?.shiftCheckOut || '18:30');
+      const overtimePay = Math.round(
+        overtimeHours * Math.max(0, Number(member?.overtimeRatePerHour) || 0)
+      );
       const todayMatchIdx = prev.attendance.findIndex(
         (a) => a.staffId === staffId && a.date === today
       );
@@ -1390,6 +1449,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : prev.attendance.findIndex((a) => a.staffId === staffId && a.checkIn && !a.checkOut);
 
       if (fallbackOpenIdx < 0) {
+        const lateMinutes = calcLateMinutes(
+          nowTime,
+          member?.shiftCheckIn || '09:30',
+          Math.max(0, Number(member?.lateGraceMinutes) || 0)
+        );
+        const latePenalty =
+          lateMinutes > 0 ? Math.max(0, Number(member?.latePenaltyAmount) || 0) : 0;
         // Safety fallback: never silently ignore a check-out click
         const fallbackRec: AttendanceRecord = {
           id: `att-${staffId}-${today}`,
@@ -1401,8 +1467,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           checkOutPhoto: capture.photoDataUrl,
           checkOutLocation: capture.location,
           totalHours: 0.1,
-          lateMinutes: 0,
-          latePenalty: 0,
+          lateMinutes,
+          latePenalty,
           overtimeHours,
           overtimePay,
           status: 'half_day',
@@ -1431,9 +1497,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
-    if (overtimeHours > 0) {
+    if (previewOtHours > 0) {
       pushToast(
-        `Checked out at ${nowTime} (+${overtimeHours}h overtime · +₹${overtimePay})`,
+        `Checked out at ${nowTime} (+${previewOtHours}h overtime · +₹${previewOtPay})`,
         'success'
       );
     } else {
@@ -1793,8 +1859,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           (a) => a.staffId === target.staffId && a.date === target.date
         );
         const member = prev.staff.find((s) => s.id === target.staffId);
-        const otHours = calcOvertimeHours(target.requestedCheckOut, member?.shiftCheckOut || '18:00');
-        const otPay = Math.round(otHours * (member?.overtimeRatePerHour || 0));
+        const otHours = calcOvertimeHours(target.requestedCheckOut, member?.shiftCheckOut || '18:30');
+        const otPay = Math.round(otHours * Math.max(0, Number(member?.overtimeRatePerHour) || 0));
+        const lateMinutes = calcLateMinutes(
+          target.requestedCheckIn,
+          member?.shiftCheckIn || '09:30',
+          Math.max(0, Number(member?.lateGraceMinutes) || 0)
+        );
+        const latePenalty =
+          lateMinutes > 0 ? Math.max(0, Number(member?.latePenaltyAmount) || 0) : 0;
 
         if (existingIdx >= 0) {
           nextAttendance = prev.attendance.map((a, idx) =>
@@ -1804,6 +1877,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   checkIn: target.requestedCheckIn,
                   checkOut: target.requestedCheckOut,
                   totalHours: hours,
+                  lateMinutes,
+                  latePenalty,
                   overtimeHours: otHours,
                   overtimePay: otPay,
                   status: hours < 4 ? 'half_day' : 'present',
@@ -1820,8 +1895,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             checkIn: target.requestedCheckIn,
             checkOut: target.requestedCheckOut,
             totalHours: hours,
-            lateMinutes: 0,
-            latePenalty: 0,
+            lateMinutes,
+            latePenalty,
             overtimeHours: otHours,
             overtimePay: otPay,
             status: hours < 4 ? 'half_day' : 'present',

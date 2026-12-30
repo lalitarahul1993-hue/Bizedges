@@ -124,6 +124,9 @@ export function AdminDashboard() {
       }
       return;
     }
+    if (next === 'staff') {
+      setStaffInitialSubTab('directory');
+    }
     if (next === activeTab) return;
     setTabHistory((prev) => [...prev, activeTab]);
     setActiveTab(next);
