@@ -1,9 +1,21 @@
 import React from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, HardDrive } from 'lucide-react';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 
 export function CloudSyncBanner() {
-  const { firebaseUser, cloudStatus, cloudError } = useFirebaseSync();
+  const { firebaseUser, cloudStatus, cloudError, quotaExceeded } = useFirebaseSync();
+
+  if (quotaExceeded) {
+    return (
+      <div className="mb-4 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+        <HardDrive className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+        <span className="font-semibold">Offline/Local Mode Active - Data Saved Safely</span>
+        <span className="hidden sm:inline text-amber-700">
+          · Cloud backup paused until quota resets.
+        </span>
+      </div>
+    );
+  }
 
   if (!firebaseUser) return null;
 

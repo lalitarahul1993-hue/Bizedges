@@ -6,7 +6,11 @@ import type {
   BillItem,
   BusinessCategory,
   CompanyAnnouncement,
+  CrmCustomer,
   CrmLead,
+  CrmOrder,
+  CrmQuotation,
+  CrmSupportTicket,
   GeoLocationStamp,
   Invoice,
   PaymentMethod,
@@ -58,6 +62,10 @@ interface PersistedState {
   attendance: AttendanceRecord[];
   salarySlips: SalarySlip[];
   crmLeads: CrmLead[];
+  crmQuotations: CrmQuotation[];
+  crmOrders: CrmOrder[];
+  crmCustomers: CrmCustomer[];
+  crmTickets: CrmSupportTicket[];
   vendors: Vendor[];
   purchaseOrders: PurchaseOrder[];
   workOrders: WorkOrder[];
@@ -80,6 +88,10 @@ function buildEmptyState(): PersistedState {
     attendance: [],
     salarySlips: [],
     crmLeads: [],
+    crmQuotations: [],
+    crmOrders: [],
+    crmCustomers: [],
+    crmTickets: [],
     vendors: [],
     purchaseOrders: [],
     workOrders: [],
@@ -112,6 +124,10 @@ function loadState(): PersistedState {
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       salarySlips: Array.isArray(parsed.salarySlips) ? parsed.salarySlips : [],
       crmLeads: Array.isArray(parsed.crmLeads) ? parsed.crmLeads : [],
+      crmQuotations: Array.isArray(parsed.crmQuotations) ? parsed.crmQuotations : [],
+      crmOrders: Array.isArray(parsed.crmOrders) ? parsed.crmOrders : [],
+      crmCustomers: Array.isArray(parsed.crmCustomers) ? parsed.crmCustomers : [],
+      crmTickets: Array.isArray(parsed.crmTickets) ? parsed.crmTickets : [],
       vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
       purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
       workOrders: Array.isArray(parsed.workOrders) ? parsed.workOrders : [],
@@ -184,6 +200,10 @@ interface AppContextValue {
   attendance: AttendanceRecord[];
   salarySlips: SalarySlip[];
   crmLeads: CrmLead[];
+  crmQuotations: CrmQuotation[];
+  crmOrders: CrmOrder[];
+  crmCustomers: CrmCustomer[];
+  crmTickets: CrmSupportTicket[];
   vendors: Vendor[];
   purchaseOrders: PurchaseOrder[];
   workOrders: WorkOrder[];
@@ -315,9 +335,38 @@ interface AppContextValue {
 
   // Enterprise CRM
   addCrmLead: (lead: Omit<CrmLead, 'id' | 'activities' | 'createdAt'>) => CrmLead;
+  addCrmLeadsBulk: (leads: Array<Omit<CrmLead, 'id' | 'activities' | 'createdAt'>>) => number;
   updateCrmLead: (leadId: string, updates: Partial<Omit<CrmLead, 'id' | 'shopId'>>) => void;
   addCrmActivity: (leadId: string, text: string, author: string) => void;
   deleteCrmLead: (leadId: string) => void;
+  addCrmQuotation: (
+    quotation: Omit<CrmQuotation, 'id' | 'quoteNumber' | 'createdAt'>
+  ) => CrmQuotation;
+  updateCrmQuotation: (
+    quotationId: string,
+    updates: Partial<Omit<CrmQuotation, 'id' | 'shopId'>>
+  ) => void;
+  deleteCrmQuotation: (quotationId: string) => void;
+  convertQuotationToProforma: (quotationId: string) => CrmQuotation | null;
+  addCrmOrder: (order: Omit<CrmOrder, 'id' | 'orderNumber' | 'createdAt'>) => CrmOrder;
+  updateCrmOrder: (orderId: string, updates: Partial<Omit<CrmOrder, 'id' | 'shopId'>>) => void;
+  deleteCrmOrder: (orderId: string) => void;
+  addCrmCustomer: (
+    customer: Omit<CrmCustomer, 'id' | 'createdAt'>
+  ) => CrmCustomer;
+  updateCrmCustomer: (
+    customerId: string,
+    updates: Partial<Omit<CrmCustomer, 'id' | 'shopId'>>
+  ) => void;
+  deleteCrmCustomer: (customerId: string) => void;
+  addCrmTicket: (
+    ticket: Omit<CrmSupportTicket, 'id' | 'ticketNumber' | 'createdAt' | 'updatedAt'>
+  ) => CrmSupportTicket;
+  updateCrmTicket: (
+    ticketId: string,
+    updates: Partial<Omit<CrmSupportTicket, 'id' | 'shopId'>>
+  ) => void;
+  deleteCrmTicket: (ticketId: string) => void;
 
   // Enterprise Vendors, Purchase Orders & Factory Work Orders
   addVendor: (vendor: Omit<Vendor, 'id' | 'createdAt'>) => Vendor;
@@ -689,6 +738,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })),
         salarySlips: mergeByTimestamp(payload.salarySlips, prev.salarySlips),
         crmLeads: mergeShopScoped(payload.crmLeads, prev.crmLeads),
+        crmQuotations: mergeShopScoped(payload.crmQuotations, prev.crmQuotations),
+        crmOrders: mergeShopScoped(payload.crmOrders, prev.crmOrders),
+        crmCustomers: mergeShopScoped(payload.crmCustomers, prev.crmCustomers),
+        crmTickets: mergeShopScoped(payload.crmTickets, prev.crmTickets),
         vendors: mergeShopScoped(payload.vendors, prev.vendors),
         purchaseOrders: mergeShopScoped(payload.purchaseOrders, prev.purchaseOrders),
         workOrders: mergeShopScoped(payload.workOrders, prev.workOrders),
@@ -1581,7 +1634,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pushToast(`Salary slip marked as ${status}`, 'success');
   };
 
-  // --- Enterprise CRM Actions ---
+  // --- Enterprise CRM Actions (localStorage-first, auto-adds Won leads to Customers) ---
+  const upsertCustomerFromWonLead = (
+    existingCustomers: CrmCustomer[],
+    lead: CrmLead
+  ): CrmCustomer[] => {
+    const cleanPhone = (lead.phone || '').replace(/\D/g, '').slice(-10);
+    const matchIdx = existingCustomers.findIndex(
+      (c) =>
+        c.shopId === lead.shopId &&
+        ((c.leadId && c.leadId === lead.id) ||
+          (cleanPhone && (c.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone))
+    );
+    if (matchIdx >= 0) {
+      const updated = [...existingCustomers];
+      const existing = updated[matchIdx];
+      updated[matchIdx] = {
+        ...existing,
+        leadId: existing.leadId || lead.id,
+        companyName: existing.companyName || lead.companyName,
+        name: existing.name || lead.contactName || lead.companyName,
+        email: existing.email || lead.email,
+        city: existing.city || lead.city,
+        gstin: existing.gstin || lead.gstin,
+        totalBusinessValue: Math.max(existing.totalBusinessValue || 0, lead.dealValue || 0),
+      };
+      return updated;
+    }
+    const newCustomer: CrmCustomer = {
+      id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      shopId: lead.shopId,
+      name: lead.contactName || lead.companyName,
+      companyName: lead.companyName || lead.contactName,
+      phone: lead.phone,
+      email: lead.email || undefined,
+      city: lead.city || undefined,
+      gstin: lead.gstin || undefined,
+      source: lead.source || 'Manual',
+      leadId: lead.id,
+      totalBusinessValue: Number(lead.dealValue) || 0,
+      notes: lead.notes || undefined,
+      createdAt: todayISODate(),
+    };
+    return [newCustomer, ...existingCustomers];
+  };
+
   const addCrmLead = (leadInput: Omit<CrmLead, 'id' | 'activities' | 'createdAt'>): CrmLead => {
     const newLead: CrmLead = {
       ...leadInput,
@@ -1596,17 +1693,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         },
       ],
     };
-    setState((prev) => ({ ...prev, crmLeads: [newLead, ...prev.crmLeads] }));
-    pushToast(`Added CRM account "${newLead.companyName}"`, 'success');
+    setState((prev) => ({
+      ...prev,
+      crmLeads: [newLead, ...prev.crmLeads],
+      crmCustomers:
+        newLead.stage === 'won'
+          ? upsertCustomerFromWonLead(prev.crmCustomers, newLead)
+          : prev.crmCustomers,
+    }));
+    pushToast(`Added CRM lead "${newLead.companyName || newLead.contactName}"`, 'success');
     return newLead;
   };
 
-  const updateCrmLead = (leadId: string, updates: Partial<Omit<CrmLead, 'id' | 'shopId'>>) => {
-    setState((prev) => ({
-      ...prev,
-      crmLeads: prev.crmLeads.map((l) => (l.id === leadId ? { ...l, ...updates } : l)),
+  const addCrmLeadsBulk = (
+    leadsInput: Array<Omit<CrmLead, 'id' | 'activities' | 'createdAt'>>
+  ): number => {
+    if (!leadsInput.length) return 0;
+    const today = todayISODate();
+    const author = state.session?.name || 'Admin';
+    const stamp = Date.now();
+    const created: CrmLead[] = leadsInput.map((leadInput, idx) => ({
+      ...leadInput,
+      id: `crm-${stamp}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: today,
+      activities: [
+        {
+          id: `act-${stamp}-${idx}`,
+          date: today,
+          text: `Imported from ${leadInput.source || 'CSV'}${leadInput.campaignName ? ` (${leadInput.campaignName})` : ''}`,
+          author,
+        },
+      ],
     }));
-    pushToast('CRM record updated', 'success');
+    setState((prev) => {
+      let nextCustomers = prev.crmCustomers;
+      for (const l of created) {
+        if (l.stage === 'won') {
+          nextCustomers = upsertCustomerFromWonLead(nextCustomers, l);
+        }
+      }
+      return {
+        ...prev,
+        crmLeads: [...created, ...prev.crmLeads],
+        crmCustomers: nextCustomers,
+      };
+    });
+    pushToast(`Imported ${created.length} lead${created.length === 1 ? '' : 's'} safely`, 'success');
+    return created.length;
+  };
+
+  const updateCrmLead = (leadId: string, updates: Partial<Omit<CrmLead, 'id' | 'shopId'>>) => {
+    let movedToWon = false;
+    setState((prev) => {
+      const nextLeads = prev.crmLeads.map((l) => {
+        if (l.id !== leadId) return l;
+        const merged: CrmLead = { ...l, ...updates };
+        if (l.stage !== 'won' && merged.stage === 'won') {
+          movedToWon = true;
+        }
+        return merged;
+      });
+      const updatedLead = nextLeads.find((l) => l.id === leadId);
+      const nextCustomers =
+        updatedLead && updatedLead.stage === 'won'
+          ? upsertCustomerFromWonLead(prev.crmCustomers, updatedLead)
+          : prev.crmCustomers;
+      return { ...prev, crmLeads: nextLeads, crmCustomers: nextCustomers };
+    });
+    pushToast(
+      movedToWon
+        ? 'Deal marked Won & added to Customers Directory'
+        : 'CRM record updated',
+      'success'
+    );
   };
 
   const addCrmActivity = (leadId: string, text: string, author: string) => {
@@ -1640,6 +1799,195 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       crmLeads: prev.crmLeads.filter((l) => l.id !== leadId),
     }));
     pushToast('CRM lead removed', 'info');
+  };
+
+  // --- Quotations & Proforma Invoices ---
+  const addCrmQuotation = (
+    input: Omit<CrmQuotation, 'id' | 'quoteNumber' | 'createdAt'>
+  ): CrmQuotation => {
+    const prefix = input.kind === 'proforma' ? 'PI' : 'QT';
+    const existingCount = state.crmQuotations.filter(
+      (q) => q.shopId === input.shopId && q.kind === input.kind
+    ).length;
+    const quoteNumber = `${prefix}-${1001 + existingCount}`;
+    const newQuote: CrmQuotation = {
+      ...input,
+      id: `qt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      quoteNumber,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({
+      ...prev,
+      crmQuotations: [newQuote, ...prev.crmQuotations],
+    }));
+    pushToast(
+      `${input.kind === 'proforma' ? 'Proforma Invoice' : 'Quotation'} ${quoteNumber} created`,
+      'success'
+    );
+    return newQuote;
+  };
+
+  const updateCrmQuotation = (
+    quotationId: string,
+    updates: Partial<Omit<CrmQuotation, 'id' | 'shopId'>>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      crmQuotations: prev.crmQuotations.map((q) =>
+        q.id === quotationId ? { ...q, ...updates } : q
+      ),
+    }));
+    pushToast('Quotation updated', 'success');
+  };
+
+  const deleteCrmQuotation = (quotationId: string) => {
+    setState((prev) => ({
+      ...prev,
+      crmQuotations: prev.crmQuotations.filter((q) => q.id !== quotationId),
+    }));
+    pushToast('Quotation removed', 'info');
+  };
+
+  const convertQuotationToProforma = (quotationId: string): CrmQuotation | null => {
+    const source = state.crmQuotations.find((q) => q.id === quotationId);
+    if (!source) return null;
+    const existingPiCount = state.crmQuotations.filter(
+      (q) => q.shopId === source.shopId && q.kind === 'proforma'
+    ).length;
+    const piNumber = `PI-${1001 + existingPiCount}`;
+    const newPi: CrmQuotation = {
+      ...source,
+      id: `qt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      quoteNumber: piNumber,
+      kind: 'proforma',
+      status: 'sent',
+      issueDate: todayISODate(),
+      convertedFromId: source.id,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({
+      ...prev,
+      crmQuotations: [
+        newPi,
+        ...prev.crmQuotations.map((q) =>
+          q.id === quotationId ? { ...q, status: 'converted' as const } : q
+        ),
+      ],
+    }));
+    pushToast(`Converted ${source.quoteNumber} → Proforma Invoice ${piNumber}`, 'success');
+    return newPi;
+  };
+
+  // --- Orders & Delivery Tracker ---
+  const addCrmOrder = (
+    input: Omit<CrmOrder, 'id' | 'orderNumber' | 'createdAt'>
+  ): CrmOrder => {
+    const existingCount = state.crmOrders.filter((o) => o.shopId === input.shopId).length;
+    const orderNumber = `ORD-${1001 + existingCount}`;
+    const newOrder: CrmOrder = {
+      ...input,
+      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      orderNumber,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({ ...prev, crmOrders: [newOrder, ...prev.crmOrders] }));
+    pushToast(`Order ${orderNumber} created`, 'success');
+    return newOrder;
+  };
+
+  const updateCrmOrder = (
+    orderId: string,
+    updates: Partial<Omit<CrmOrder, 'id' | 'shopId'>>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      crmOrders: prev.crmOrders.map((o) => (o.id === orderId ? { ...o, ...updates } : o)),
+    }));
+    pushToast('Order updated', 'success');
+  };
+
+  const deleteCrmOrder = (orderId: string) => {
+    setState((prev) => ({
+      ...prev,
+      crmOrders: prev.crmOrders.filter((o) => o.id !== orderId),
+    }));
+    pushToast('Order deleted', 'info');
+  };
+
+  // --- Customers Directory ---
+  const addCrmCustomer = (input: Omit<CrmCustomer, 'id' | 'createdAt'>): CrmCustomer => {
+    const newCustomer: CrmCustomer = {
+      ...input,
+      id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: todayISODate(),
+    };
+    setState((prev) => ({
+      ...prev,
+      crmCustomers: [newCustomer, ...prev.crmCustomers],
+    }));
+    pushToast(`Added customer "${newCustomer.companyName || newCustomer.name}"`, 'success');
+    return newCustomer;
+  };
+
+  const updateCrmCustomer = (
+    customerId: string,
+    updates: Partial<Omit<CrmCustomer, 'id' | 'shopId'>>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      crmCustomers: prev.crmCustomers.map((c) =>
+        c.id === customerId ? { ...c, ...updates } : c
+      ),
+    }));
+    pushToast('Customer updated', 'success');
+  };
+
+  const deleteCrmCustomer = (customerId: string) => {
+    setState((prev) => ({
+      ...prev,
+      crmCustomers: prev.crmCustomers.filter((c) => c.id !== customerId),
+    }));
+    pushToast('Customer removed', 'info');
+  };
+
+  // --- Customer Support Tickets ---
+  const addCrmTicket = (
+    input: Omit<CrmSupportTicket, 'id' | 'ticketNumber' | 'createdAt' | 'updatedAt'>
+  ): CrmSupportTicket => {
+    const existingCount = state.crmTickets.filter((t) => t.shopId === input.shopId).length;
+    const ticketNumber = `TKT-${1001 + existingCount}`;
+    const today = todayISODate();
+    const newTicket: CrmSupportTicket = {
+      ...input,
+      id: `tkt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      ticketNumber,
+      createdAt: today,
+      updatedAt: today,
+    };
+    setState((prev) => ({ ...prev, crmTickets: [newTicket, ...prev.crmTickets] }));
+    pushToast(`Support ticket ${ticketNumber} created`, 'success');
+    return newTicket;
+  };
+
+  const updateCrmTicket = (
+    ticketId: string,
+    updates: Partial<Omit<CrmSupportTicket, 'id' | 'shopId'>>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      crmTickets: prev.crmTickets.map((t) =>
+        t.id === ticketId ? { ...t, ...updates, updatedAt: todayISODate() } : t
+      ),
+    }));
+    pushToast('Ticket updated', 'success');
+  };
+
+  const deleteCrmTicket = (ticketId: string) => {
+    setState((prev) => ({
+      ...prev,
+      crmTickets: prev.crmTickets.filter((t) => t.id !== ticketId),
+    }));
+    pushToast('Ticket removed', 'info');
   };
 
   // --- Enterprise Vendors, Purchase Orders & Factory Work Orders ---
@@ -2124,6 +2472,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         attendance: state.attendance,
         salarySlips: state.salarySlips,
         crmLeads: state.crmLeads,
+        crmQuotations: state.crmQuotations,
+        crmOrders: state.crmOrders,
+        crmCustomers: state.crmCustomers,
+        crmTickets: state.crmTickets,
         vendors: state.vendors,
         purchaseOrders: state.purchaseOrders,
         workOrders: state.workOrders,
@@ -2169,9 +2521,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         generateSalarySlip,
         updateSalarySlipStatus,
         addCrmLead,
+        addCrmLeadsBulk,
         updateCrmLead,
         addCrmActivity,
         deleteCrmLead,
+        addCrmQuotation,
+        updateCrmQuotation,
+        deleteCrmQuotation,
+        convertQuotationToProforma,
+        addCrmOrder,
+        updateCrmOrder,
+        deleteCrmOrder,
+        addCrmCustomer,
+        updateCrmCustomer,
+        deleteCrmCustomer,
+        addCrmTicket,
+        updateCrmTicket,
+        deleteCrmTicket,
         addVendor,
         updateVendor,
         deleteVendor,

@@ -40,7 +40,7 @@ import { AdminPOS } from './admin/AdminPOS';
 import { AdminSalesLog } from './admin/AdminSalesLog';
 import { AdminStaff } from './admin/AdminStaff';
 import { AdminCompanyProfile } from './admin/AdminCompanyProfile';
-import { AdminCRM } from './admin/AdminCRM';
+import { AdminCRM, type CrmQuickAction } from './admin/AdminCRM';
 import { AdminEnterpriseOps } from './admin/AdminEnterpriseOps';
 import { CaDashboardOverview } from './ca/CaDashboardOverview';
 import { CaClientMaster } from './ca/CaClientMaster';
@@ -68,6 +68,9 @@ export function AdminDashboard() {
     attendance,
     salarySlips,
     crmLeads,
+    crmQuotations,
+    crmOrders,
+    crmTickets,
     vendors,
     purchaseOrders,
     workOrders,
@@ -80,6 +83,7 @@ export function AdminDashboard() {
   const { setMode, caData, clinicData } = useWorkspaceMode();
 
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [crmQuickAction, setCrmQuickAction] = useState<CrmQuickAction>(null);
   const [staffInitialSubTab, setStaffInitialSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>('directory');
   const [tabHistory, setTabHistory] = useState<string[]>([]);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
@@ -182,6 +186,22 @@ export function AdminDashboard() {
     () => (shop ? crmLeads.filter((l) => l.shopId === shop.id) : []),
     [crmLeads, shop]
   );
+  const shopCrmQuotations = useMemo(
+    () => (shop ? crmQuotations.filter((q) => q.shopId === shop.id) : []),
+    [crmQuotations, shop]
+  );
+  const shopCrmOrders = useMemo(
+    () => (shop ? crmOrders.filter((o) => o.shopId === shop.id) : []),
+    [crmOrders, shop]
+  );
+  const shopCrmTickets = useMemo(
+    () => (shop ? crmTickets.filter((t) => t.shopId === shop.id) : []),
+    [crmTickets, shop]
+  );
+  const handleCrmQuickAction = (action: 'add_lead' | 'create_quote' | 'open') => {
+    setCrmQuickAction(action === 'open' ? null : action);
+    handleSelectTab('crm');
+  };
   const shopVendors = useMemo(
     () => (shop ? vendors.filter((v) => v.shopId === shop.id) : []),
     [vendors, shop]
@@ -410,9 +430,14 @@ export function AdminDashboard() {
                     invoices={shopInvoices}
                     staff={shopStaff}
                     attendance={shopAttendance}
+                    crmLeads={shopCrmLeads}
+                    crmQuotations={shopCrmQuotations}
+                    crmOrders={shopCrmOrders}
+                    crmTickets={shopCrmTickets}
                     pendingOpsCount={pendingStaffOpsCount}
                     todayEodCount={todayEodCount}
                     onNavigateTab={handleSelectTab}
+                    onCrmQuickAction={handleCrmQuickAction}
                     onViewInvoice={setPreviewInvoice}
                   />
                 )}
@@ -421,6 +446,8 @@ export function AdminDashboard() {
                     shop={shop}
                     leads={shopCrmLeads}
                     staff={shopStaff}
+                    initialAction={crmQuickAction}
+                    onClearInitialAction={() => setCrmQuickAction(null)}
                     onCreateBillForClient={handleCreateBillForClient}
                   />
                 )}

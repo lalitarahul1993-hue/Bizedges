@@ -16,6 +16,7 @@ import {
 import type { CrmLead, CrmPriority, CrmStage, Shop, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { formatDateIN, formatINR, todayISODate } from '../../utils/formatters';
+import { PIPELINE_STAGES, toCanonicalStage } from '../admin/crm/crmUtils';
 
 interface StaffCRMProps {
   shop: Shop;
@@ -24,14 +25,10 @@ interface StaffCRMProps {
   onCreateBillForClient: (client: { name: string; phone: string }) => void;
 }
 
-const STAGES: Array<{ id: CrmStage; label: string }> = [
-  { id: 'lead', label: 'New Lead' },
-  { id: 'qualified', label: 'Qualified' },
-  { id: 'proposal', label: 'Proposal Sent' },
-  { id: 'negotiation', label: 'Negotiation' },
-  { id: 'won', label: 'Deal Won' },
-  { id: 'lost', label: 'Lost' },
-];
+const STAGES: Array<{ id: CrmStage; label: string }> = PIPELINE_STAGES.map((s) => ({
+  id: s.id,
+  label: s.label,
+}));
 
 interface LeadFormState {
   companyName: string;
@@ -55,7 +52,7 @@ const EMPTY_FORM: LeadFormState = {
   email: '',
   gstin: '',
   city: '',
-  source: 'Direct Inquiry',
+  source: 'Manual',
   dealValue: '',
   stage: 'lead',
   priority: 'medium',
@@ -106,7 +103,7 @@ export function StaffCRM({ shop, staff, leads, onCreateBillForClient }: StaffCRM
       if (stageFilter === 'due') {
         const isOpen = l.stage !== 'won' && l.stage !== 'lost';
         if (!isOpen || !l.nextFollowUpDate || l.nextFollowUpDate > today) return false;
-      } else if (stageFilter !== 'all' && l.stage !== stageFilter) {
+      } else if (stageFilter !== 'all' && toCanonicalStage(l.stage) !== toCanonicalStage(stageFilter)) {
         return false;
       }
       if (!q) return true;
@@ -141,7 +138,7 @@ export function StaffCRM({ shop, staff, leads, onCreateBillForClient }: StaffCRM
       city: lead.city,
       source: lead.source,
       dealValue: String(lead.dealValue || ''),
-      stage: lead.stage,
+      stage: toCanonicalStage(lead.stage),
       priority: lead.priority,
       nextFollowUpDate: lead.nextFollowUpDate,
       notes: lead.notes,
@@ -394,7 +391,7 @@ export function StaffCRM({ shop, staff, leads, onCreateBillForClient }: StaffCRM
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <select
                           aria-label={`Stage for ${lead.companyName}`}
-                          value={lead.stage}
+                          value={toCanonicalStage(lead.stage)}
                           onChange={(e) =>
                             updateCrmLead(lead.id, { stage: e.target.value as CrmStage })
                           }

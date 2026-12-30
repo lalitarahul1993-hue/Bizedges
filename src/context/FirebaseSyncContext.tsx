@@ -9,6 +9,7 @@ import {
   ensureUserProfileDoc,
   formatFirebaseAuthError,
   getOrCreateWorkforceChannel,
+  isQuotaExceededError,
   isStandaloneTopWindow,
   loadUserCloudData,
   lookupStaffLoginCloud,
@@ -36,7 +37,11 @@ import type {
   AttendanceRecord,
   AttendanceRegularization,
   CompanyAnnouncement,
+  CrmCustomer,
   CrmLead,
+  CrmOrder,
+  CrmQuotation,
+  CrmSupportTicket,
   Invoice,
   Product,
   PurchaseOrder,
@@ -68,7 +73,7 @@ import type {
   WorkspaceMode,
 } from '../types/modes';
 
-export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 export interface PendingGoogleRedirect {
   status: 'signed_in' | 'needs_onboarding';
@@ -81,6 +86,9 @@ interface FirebaseSyncContextValue {
   firebaseUser: FirebaseUser | null;
   cloudStatus: CloudSyncStatus;
   cloudError: string;
+  quotaExceeded: boolean;
+  lastBackupAt: string | null;
+  syncCloudBackup: () => Promise<{ ok: boolean; quotaExceeded?: boolean; message: string }>;
   pendingGoogleRedirect: PendingGoogleRedirect | null;
   clearPendingGoogleRedirect: () => void;
   signInWithGoogle: () => Promise<{
@@ -115,6 +123,10 @@ function recordsToAppState(records: CloudRecordEntry[]) {
     byCol.has('attendance') ||
     byCol.has('salarySlips') ||
     byCol.has('crmLeads') ||
+    byCol.has('crmQuotations') ||
+    byCol.has('crmOrders') ||
+    byCol.has('crmCustomers') ||
+    byCol.has('crmTickets') ||
     byCol.has('vendors') ||
     byCol.has('purchaseOrders') ||
     byCol.has('workOrders') ||
@@ -155,6 +167,10 @@ function recordsToAppState(records: CloudRecordEntry[]) {
       attendance: (byCol.get('attendance') || []) as unknown as AttendanceRecord[],
       salarySlips: (byCol.get('salarySlips') || []) as unknown as SalarySlip[],
       crmLeads: (byCol.get('crmLeads') || []) as unknown as CrmLead[],
+      crmQuotations: (byCol.get('crmQuotations') || []) as unknown as CrmQuotation[],
+      crmOrders: (byCol.get('crmOrders') || []) as unknown as CrmOrder[],
+      crmCustomers: (byCol.get('crmCustomers') || []) as unknown as CrmCustomer[],
+      crmTickets: (byCol.get('crmTickets') || []) as unknown as CrmSupportTicket[],
       vendors: (byCol.get('vendors') || []) as unknown as Vendor[],
       purchaseOrders: (byCol.get('purchaseOrders') || []) as unknown as PurchaseOrder[],
       workOrders: (byCol.get('workOrders') || []) as unknown as WorkOrder[],
@@ -199,6 +215,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     attendance,
     salarySlips,
     crmLeads,
+    crmQuotations,
+    crmOrders,
+    crmCustomers,
+    crmTickets,
     vendors,
     purchaseOrders,
     workOrders,
@@ -225,6 +245,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
   const [cloudError, setCloudError] = useState('');
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [pendingGoogleRedirect, setPendingGoogleRedirect] = useState<PendingGoogleRedirect | null>(null);
   const [ownerSyncKeys, setOwnerSyncKeys] = useState<Record<string, string>>({});
   // Real React state mirroring hydration & realtime channel readiness so effects ALWAYS re-run reliably
@@ -263,6 +285,19 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const staffConflictWarnedRef = useRef<Set<string>>(new Set());
   const lastWfErrorToastRef = useRef<number>(0);
   const staffHealAttemptedRef = useRef<Set<string>>(new Set());
+  const quotaExceededRef = useRef(false);
+  const quotaToastShownRef = useRef(false);
+
+  const markQuotaExceeded = useCallback(() => {
+    quotaExceededRef.current = true;
+    setQuotaExceeded(true);
+    setCloudStatus('offline');
+    setCloudError('');
+    if (!quotaToastShownRef.current) {
+      quotaToastShownRef.current = true;
+      pushToast('Offline/Local Mode Active - Data Saved Safely', 'warning');
+    }
+  }, [pushToast]);
 
   // Mirror latest local workforce updatedAtMs so incoming onSnapshot events never stomp newer local edits
   const latestLocalWfTsRef = useRef<Map<string, number>>(new Map());
@@ -332,7 +367,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     addList('staff', staff);
     addList('attendance', attendance);
     addList('salarySlips', salarySlips);
-    addList('crmLeads', crmLeads);
+    // CRM collections are strictly localStorage-first and synced via manual "Sync Cloud Backup"
     addList('vendors', vendors);
     addList('purchaseOrders', purchaseOrders);
     addList('workOrders', workOrders);
@@ -385,7 +420,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     staff,
     attendance,
     salarySlips,
-    crmLeads,
     vendors,
     purchaseOrders,
     workOrders,
@@ -496,9 +530,13 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           setCloudStatus('synced');
           return { hasShop: Boolean(resolvedShop) };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to load cloud data.';
-          setCloudStatus('error');
-          setCloudError(msg);
+          if (isQuotaExceededError(err)) {
+            markQuotaExceeded();
+          } else {
+            const msg = err instanceof Error ? err.message : 'Failed to load cloud data.';
+            setCloudStatus('error');
+            setCloudError(msg);
+          }
           // CRITICAL: Never allow outbound Firestore writes if initial cloud fetch failed.
           // Keeping cloudLoadedSuccessfullyRef null prevents stale/empty local state from overwriting cloud data.
           const localShopMatch = shopsRef.current.find(
@@ -530,7 +568,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       hydrateInFlightRef.current = { uid: user.uid, promise: task };
       return task;
     },
-    [hydrateCloudState, hydrateModeState, mode, setActiveSession]
+    [hydrateCloudState, hydrateModeState, mode, setActiveSession, markQuotaExceeded]
   );
 
   // Consume Google redirect result on standalone browsers (e.g., mobile Chrome on Vercel)
@@ -603,14 +641,14 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
     if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
-    if (hydratingRef.current) return;
+    if (hydratingRef.current || quotaExceededRef.current) return;
 
     if (debounceTimerRef.current) {
       window.clearTimeout(debounceTimerRef.current);
     }
 
     debounceTimerRef.current = window.setTimeout(async () => {
-      if (cloudLoadedSuccessfullyRef.current !== firebaseUser.uid || hydratingRef.current) return;
+      if (cloudLoadedSuccessfullyRef.current !== firebaseUser.uid || hydratingRef.current || quotaExceededRef.current) return;
       const currentMap = buildLocalRecordMap();
       const prevSnapshot = syncedSnapshotRef.current;
 
@@ -693,9 +731,13 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         setCloudStatus('synced');
         setCloudError('');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Cloud sync failed.';
-        setCloudStatus('error');
-        setCloudError(msg);
+        if (isQuotaExceededError(err)) {
+          markQuotaExceeded();
+        } else {
+          const msg = err instanceof Error ? err.message : 'Cloud sync failed.';
+          setCloudStatus('error');
+          setCloudError(msg);
+        }
       }
     }, 1200);
 
@@ -708,7 +750,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
   // Ensure every owner shop has a real-time workforce syncKey channel (with automatic retry on transient failure)
   useEffect(() => {
-    if (!authReady || !firebaseUser || shops.length === 0) return;
+    if (!authReady || !firebaseUser || shops.length === 0 || quotaExceededRef.current) return;
     if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
     let cancelled = false;
     let retryTimer: number | undefined;
@@ -717,13 +759,17 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       const updates: Record<string, string> = {};
       let hadFailure = false;
       for (const s of shops) {
-        if (ownerSyncKeys[s.id]) continue;
+        if (ownerSyncKeys[s.id] || quotaExceededRef.current) continue;
         try {
           const key = await getOrCreateWorkforceChannel(firebaseUser, s.id);
           if (!cancelled && key) {
             updates[s.id] = key;
           }
         } catch (err) {
+          if (isQuotaExceededError(err)) {
+            markQuotaExceeded();
+            return;
+          }
           hadFailure = true;
           console.warn('Could not initialize workforce channel for shop:', s.id, err);
         }
@@ -731,10 +777,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       if (!cancelled && Object.keys(updates).length > 0) {
         setOwnerSyncKeys((prev) => ({ ...prev, ...updates }));
       }
-      if (!cancelled && hadFailure) {
+      if (!cancelled && hadFailure && !quotaExceededRef.current) {
         retryTimer = window.setTimeout(() => {
           setWfRetryTick((n) => n + 1);
-        }, 2500);
+        }, 4000);
       }
     })();
 
@@ -742,12 +788,12 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       cancelled = true;
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [authReady, firebaseUser, loadedUid, shops, ownerSyncKeys, wfRetryTick]);
+  }, [authReady, firebaseUser, loadedUid, shops, ownerSyncKeys, wfRetryTick, markQuotaExceeded]);
 
   // Sync owner's staff login lookup entries to /staffLogins/{sha256(loginId::password)}
   // ALWAYS ensures the shop's syncKey exists first so staff never get a dead empty syncKey.
   useEffect(() => {
-    if (!authReady || !firebaseUser || hydratingRef.current) return;
+    if (!authReady || !firebaseUser || hydratingRef.current || quotaExceededRef.current) return;
     if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) return;
     if (shops.length === 0) return;
 
@@ -830,6 +876,9 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
                   'warning'
                 );
               }
+            } else if (res.code === 'resource-exhausted' || isQuotaExceededError(res.error)) {
+              markQuotaExceeded();
+              return;
             } else {
               hadFailure = true;
               if (prevHash) {
@@ -868,7 +917,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       window.clearTimeout(timer);
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, staff, shops, ownerSyncKeys, staffSyncRetryTick, pushToast]);
+  }, [authReady, firebaseUser, loadedUid, hydrationDoneTick, staff, shops, ownerSyncKeys, staffSyncRetryTick, pushToast, markQuotaExceeded]);
 
   // Self-heal stale staff sessions (logged in before cloud sync key was stored)
   useEffect(() => {
@@ -986,11 +1035,15 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         }
       },
       (err) => {
+        if (isQuotaExceededError(err)) {
+          markQuotaExceeded();
+          return;
+        }
         console.warn('Workforce realtime subscription error:', err);
-        if (!cancelled) {
+        if (!cancelled && !quotaExceededRef.current) {
           retryTimer = window.setTimeout(() => {
             setWfRetryTick((n) => n + 1);
-          }, 3000);
+          }, 5000);
         }
       }
     );
@@ -1000,12 +1053,12 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       if (retryTimer) window.clearTimeout(retryTimer);
       unsub();
     };
-  }, [activeChannelKey, mergeWorkforceItems, wfRetryTick]);
+  }, [activeChannelKey, mergeWorkforceItems, wfRetryTick, markQuotaExceeded]);
 
   // Push local workforce changes (leaves, claims, regularizations, tasks, EODs, notices, attendance, salary slips)
   // straight to the shared real-time channel so the other device receives them immediately.
   useEffect(() => {
-    if (!activeChannelKey) return;
+    if (!activeChannelKey || quotaExceededRef.current) return;
     if (readyWfChannelKey !== activeChannelKey && !wfReadyChannelsRef.current.has(activeChannelKey)) return;
 
     const [shopId, syncKey, ownerUid, roleStr] = activeChannelKey.split('::');
@@ -1080,26 +1133,30 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             shopId,
           });
         } else {
+          if (res.code === 'resource-exhausted' || isQuotaExceededError(res.message)) {
+            markQuotaExceeded();
+            return;
+          }
           hadWriteFailure = true;
           if (!firstErrorCode) firstErrorCode = res.code || 'unknown';
         }
       }
-      if (hadWriteFailure) {
+      if (hadWriteFailure && !quotaExceededRef.current) {
         const now = Date.now();
-        if (now - lastWfErrorToastRef.current > 12000) {
+        if (now - lastWfErrorToastRef.current > 15000) {
           lastWfErrorToastRef.current = now;
           const detail =
             firstErrorCode && firstErrorCode !== 'unknown'
               ? ` (${firstErrorCode})`
               : '';
           pushToast(
-            `Could not sync workforce update to cloud${detail}. Retrying automatically...`,
+            `Could not sync workforce update to cloud${detail}. Saved locally.`,
             'warning'
           );
         }
         retryTimer = window.setTimeout(() => {
           setWfPushRetryTick((n) => n + 1);
-        }, 4000);
+        }, 5000);
       }
 
       // 2. Soft-delete records removed locally (never on first push after connect, and max 10 at once)
@@ -1272,11 +1329,90 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     latestLocalWfTsRef.current = new Map();
     cloudLoadedSuccessfullyRef.current = null;
     skipDeletesOnNextPushRef.current = true;
+    quotaExceededRef.current = false;
+    quotaToastShownRef.current = false;
+    setQuotaExceeded(false);
+    setLastBackupAt(null);
     setLoadedUid(null);
     setReadyWfChannelKey('');
     setOwnerSyncKeys({});
     logout();
   }, [logout]);
+
+  const syncCloudBackup = useCallback(async (): Promise<{
+    ok: boolean;
+    quotaExceeded?: boolean;
+    message: string;
+  }> => {
+    if (!firebaseUser) {
+      return {
+        ok: false,
+        message: 'Saved safely in local storage. Sign in as Business Owner to back up to cloud.',
+      };
+    }
+
+    const crmUpserts: BatchSyncItem[] = [];
+    const addCrmList = (col: CloudRecordCollection, items: Array<{ id: string }>) => {
+      for (const item of items) {
+        if (!item?.id) continue;
+        const docId = toSafeDocId(col, item.id);
+        const sanitized = sanitizeForFirestore(item) as Record<string, unknown>;
+        const hash = JSON.stringify(sanitized);
+        if (syncedSnapshotRef.current.get(docId) === hash) continue;
+        crmUpserts.push({
+          docId,
+          collection: col,
+          data: sanitized,
+          isNew: !syncedSnapshotRef.current.has(docId),
+        });
+      }
+    };
+
+    addCrmList('crmLeads', crmLeads);
+    addCrmList('crmQuotations', crmQuotations);
+    addCrmList('crmOrders', crmOrders);
+    addCrmList('crmCustomers', crmCustomers);
+    addCrmList('crmTickets', crmTickets);
+
+    if (crmUpserts.length === 0) {
+      const ts = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      setLastBackupAt(ts);
+      pushToast('CRM cloud backup is already up to date.', 'success');
+      return { ok: true, message: 'Already up to date' };
+    }
+
+    setCloudStatus('syncing');
+    try {
+      await batchSyncUserRecords(firebaseUser, mode, crmUpserts, []);
+      const nextSnap = new Map(syncedSnapshotRef.current);
+      for (const item of crmUpserts) {
+        nextSnap.set(item.docId, JSON.stringify(item.data));
+      }
+      syncedSnapshotRef.current = nextSnap;
+      quotaExceededRef.current = false;
+      quotaToastShownRef.current = false;
+      setQuotaExceeded(false);
+      setCloudStatus('synced');
+      setCloudError('');
+      const ts = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      setLastBackupAt(ts);
+      pushToast(`Backed up ${crmUpserts.length} CRM record${crmUpserts.length === 1 ? '' : 's'} to cloud.`, 'success');
+      return { ok: true, message: `Backed up ${crmUpserts.length} records` };
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        markQuotaExceeded();
+        return {
+          ok: false,
+          quotaExceeded: true,
+          message: 'Offline/Local Mode Active - Data Saved Safely',
+        };
+      }
+      const msg = err instanceof Error ? err.message : 'Backup failed';
+      setCloudStatus('offline');
+      pushToast('Cloud backup unavailable — all CRM data is saved safely locally.', 'warning');
+      return { ok: false, message: msg };
+    }
+  }, [firebaseUser, mode, crmLeads, crmQuotations, crmOrders, crmCustomers, crmTickets, markQuotaExceeded, pushToast]);
 
   return (
     <FirebaseSyncContext.Provider
@@ -1285,6 +1421,9 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         firebaseUser,
         cloudStatus,
         cloudError,
+        quotaExceeded,
+        lastBackupAt,
+        syncCloudBackup,
         pendingGoogleRedirect,
         clearPendingGoogleRedirect,
         signInWithGoogle,

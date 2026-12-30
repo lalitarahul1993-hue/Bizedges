@@ -95,6 +95,26 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err) return false;
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code).toLowerCase()
+      : '';
+  if (code === 'resource-exhausted' || code.includes('resource-exhausted')) {
+    return true;
+  }
+  const msg = (
+    err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  ).toLowerCase();
+  return (
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('exceeded your firestore quota') ||
+    msg.includes('exceeded quota')
+  );
+}
+
 // Verify Firestore connectivity on startup without requiring public rules.
 async function testConnection() {
   try {
@@ -115,6 +135,10 @@ export type CloudRecordCollection =
   | 'attendance'
   | 'salarySlips'
   | 'crmLeads'
+  | 'crmQuotations'
+  | 'crmOrders'
+  | 'crmCustomers'
+  | 'crmTickets'
   | 'vendors'
   | 'purchaseOrders'
   | 'workOrders'

@@ -2,14 +2,29 @@ import { useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Briefcase,
+  CalendarClock,
   ClipboardCheck,
+  FileText,
   IndianRupee,
+  LifeBuoy,
   Package,
+  Plus,
   Receipt,
   TrendingUp,
+  Truck,
   Users,
 } from 'lucide-react';
-import type { AttendanceRecord, Invoice, Product, StaffMember } from '../../types';
+import type {
+  AttendanceRecord,
+  CrmLead,
+  CrmOrder,
+  CrmQuotation,
+  CrmSupportTicket,
+  Invoice,
+  Product,
+  StaffMember,
+} from '../../types';
 import { formatDateIN, formatINR, offsetISODate, todayISODate } from '../../utils/formatters';
 
 interface AdminOverviewProps {
@@ -17,9 +32,14 @@ interface AdminOverviewProps {
   invoices: Invoice[];
   staff: StaffMember[];
   attendance: AttendanceRecord[];
+  crmLeads?: CrmLead[];
+  crmQuotations?: CrmQuotation[];
+  crmOrders?: CrmOrder[];
+  crmTickets?: CrmSupportTicket[];
   pendingOpsCount?: number;
   todayEodCount?: number;
   onNavigateTab: (tab: string) => void;
+  onCrmQuickAction?: (action: 'add_lead' | 'create_quote' | 'open') => void;
   onViewInvoice: (invoice: Invoice) => void;
 }
 
@@ -28,9 +48,14 @@ export function AdminOverview({
   invoices,
   staff,
   attendance,
+  crmLeads = [],
+  crmQuotations = [],
+  crmOrders = [],
+  crmTickets = [],
   pendingOpsCount = 0,
   todayEodCount = 0,
   onNavigateTab,
+  onCrmQuickAction,
   onViewInvoice,
 }: AdminOverviewProps) {
   const today = todayISODate();
@@ -59,6 +84,28 @@ export function AdminOverview({
       totalStaff: staff.length,
     };
   }, [products, invoices, staff, attendance, today]);
+
+  // CRM & Sales Overview KPIs (computed directly from already-loaded local state)
+  const crmStats = useMemo(() => {
+    const activeLeads = crmLeads.filter((l) => l.stage !== 'won' && l.stage !== 'lost');
+    const pipelineValue = activeLeads.reduce((s, l) => s + (Number(l.dealValue) || 0), 0);
+    const followUpsDueToday = activeLeads.filter(
+      (l) => l.nextFollowUpDate && l.nextFollowUpDate <= today
+    ).length;
+    const activeQuotesValue = crmQuotations
+      .filter((q) => q.status !== 'rejected' && q.status !== 'converted')
+      .reduce((s, q) => s + (Number(q.grandTotal) || 0), 0);
+    const pendingOrdersCount = crmOrders.filter((o) => o.status !== 'delivered').length;
+    const openTicketsCount = crmTickets.filter((t) => t.status !== 'resolved').length;
+    return {
+      activeLeadsCount: activeLeads.length,
+      pipelineValue,
+      followUpsDueToday,
+      activeQuotesValue,
+      pendingOrdersCount,
+      openTicketsCount,
+    };
+  }, [crmLeads, crmQuotations, crmOrders, crmTickets, today]);
 
   // 6-day Daily Sales vs Profit chart series
   const dailySeries = useMemo(() => {
@@ -170,6 +217,104 @@ export function AdminOverview({
             View check-in logs
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
+        </div>
+      </div>
+
+      {/* CRM & Sales Overview */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
+              <Briefcase className="w-4 h-4 text-indigo-700" />
+              CRM &amp; Sales Overview
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Leads, follow-ups, quotations, pending orders &amp; support tickets in one view
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onCrmQuickAction ? onCrmQuickAction('add_lead') : onNavigateTab('crm')
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Lead
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onCrmQuickAction ? onCrmQuickAction('create_quote') : onNavigateTab('crm')
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              + Create Quote
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onCrmQuickAction ? onCrmQuickAction('open') : onNavigateTab('crm')
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            >
+              Open Full CRM
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-[11px] text-slate-500 font-medium">Active Leads &amp; Pipeline</div>
+            <div className="font-display font-bold text-lg text-slate-900 tabular-nums mt-1">
+              {crmStats.activeLeadsCount}
+              <span className="text-xs font-mono font-semibold text-emerald-700 ml-2">
+                {formatINR(crmStats.pipelineValue)}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={`rounded-lg border p-3.5 ${
+              crmStats.followUpsDueToday > 0
+                ? 'border-amber-300 bg-amber-50'
+                : 'border-slate-200 bg-slate-50/70'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px] font-medium text-amber-800">
+              <span>Today&apos;s Follow-ups Due</span>
+              <CalendarClock className="w-3.5 h-3.5 text-amber-600" />
+            </div>
+            <div className="font-display font-bold text-lg text-amber-700 tabular-nums mt-1">
+              {crmStats.followUpsDueToday}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
+              <span>Quotations &amp; Orders</span>
+              <Truck className="w-3.5 h-3.5 text-sky-600" />
+            </div>
+            <div className="font-display font-bold text-lg text-sky-700 tabular-nums mt-1">
+              {formatINR(crmStats.activeQuotesValue)}
+              <span className="text-xs font-sans font-semibold text-slate-600 ml-2">
+                · {crmStats.pendingOrdersCount} pending
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
+              <span>Open Support Tickets</span>
+              <LifeBuoy className="w-3.5 h-3.5 text-rose-500" />
+            </div>
+            <div className="font-display font-bold text-lg text-slate-900 tabular-nums mt-1">
+              {crmStats.openTicketsCount}
+            </div>
+          </div>
         </div>
       </div>
 

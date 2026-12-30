@@ -209,7 +209,15 @@ export interface SalarySlip {
 }
 
 // Enterprise CRM Types
-export type CrmStage = 'lead' | 'qualified' | 'proposal' | 'negotiation' | 'won' | 'lost';
+export type CrmStage =
+  | 'lead'
+  | 'contacted'
+  | 'followup_scheduled'
+  | 'qualified'
+  | 'proposal'
+  | 'negotiation'
+  | 'won'
+  | 'lost';
 export type CrmPriority = 'high' | 'medium' | 'low';
 
 export interface CrmActivityNote {
@@ -229,14 +237,126 @@ export interface CrmLead {
   gstin: string;
   city: string;
   source: string;
+  campaignName?: string;
   dealValue: number;
   stage: CrmStage;
   priority: CrmPriority;
   assignedStaffId?: string;
   nextFollowUpDate: string; // YYYY-MM-DD
+  nextFollowUpTime?: string; // HH:mm
   notes: string;
   activities: CrmActivityNote[];
   createdAt: string; // YYYY-MM-DD
+}
+
+export type CrmQuotationKind = 'quotation' | 'proforma';
+export type CrmQuotationStatus = 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected';
+
+export interface CrmQuotationItem {
+  id: string;
+  name: string;
+  hsnCode?: string;
+  qty: number;
+  unit?: string;
+  rate: number;
+  gstRate: number;
+  amount: number;
+}
+
+export interface CrmQuotation {
+  id: string;
+  shopId: string;
+  quoteNumber: string;
+  kind: CrmQuotationKind;
+  status: CrmQuotationStatus;
+  leadId?: string;
+  customerId?: string;
+  clientName: string;
+  companyName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  clientGstin?: string;
+  clientAddress?: string;
+  issueDate: string; // YYYY-MM-DD
+  validUntil: string; // YYYY-MM-DD
+  items: CrmQuotationItem[];
+  applyGst: boolean;
+  taxMode: TaxMode;
+  subtotal: number;
+  cgstTotal: number;
+  sgstTotal: number;
+  igstTotal: number;
+  grandTotal: number;
+  terms: string;
+  notes?: string;
+  convertedFromId?: string;
+  createdAt: string;
+}
+
+export type CrmOrderStatus = 'pending' | 'in_progress' | 'delivered';
+
+export interface CrmOrderItem {
+  id: string;
+  name: string;
+  qty: number;
+  unit?: string;
+  rate: number;
+  amount: number;
+}
+
+export interface CrmOrder {
+  id: string;
+  shopId: string;
+  orderNumber: string;
+  customerId?: string;
+  quotationId?: string;
+  leadId?: string;
+  customerName: string;
+  companyName?: string;
+  customerPhone: string;
+  items: CrmOrderItem[];
+  orderDate: string; // YYYY-MM-DD
+  expectedDeliveryDate: string; // YYYY-MM-DD
+  totalAmount: number;
+  advancePaid: number;
+  status: CrmOrderStatus;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CrmCustomer {
+  id: string;
+  shopId: string;
+  name: string;
+  companyName: string;
+  phone: string;
+  email?: string;
+  city?: string;
+  address?: string;
+  gstin?: string;
+  source: string;
+  leadId?: string;
+  totalBusinessValue: number;
+  notes?: string;
+  createdAt: string;
+}
+
+export type CrmTicketStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface CrmSupportTicket {
+  id: string;
+  shopId: string;
+  ticketNumber: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone?: string;
+  issueDescription: string;
+  priority: CrmPriority;
+  status: CrmTicketStatus;
+  assignedStaffId?: string;
+  resolutionNote?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // Enterprise Vendor, Purchase Order & Factory Work Order Types
