@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { Invoice, PaymentMethod, Product, ProductUnit } from '../types';
 import { useApp } from '../context/AppContext';
+import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
 import { InvoiceModal } from '../components/InvoiceModal';
 import { LiveAttendanceCaptureModal } from '../components/LiveAttendanceCaptureModal';
@@ -86,6 +87,7 @@ export function StaffDashboard() {
     updateStaffTaskStatus,
     triggerPrintSalarySlip,
   } = useApp();
+  const { refreshIfStale } = useFirebaseSync();
 
   const currentStaff = activeStaff;
   const currentShop =
@@ -137,6 +139,7 @@ export function StaffDashboard() {
   }, [currentStaff?.id]);
 
   const handleSelectTab = (next: string) => {
+    void refreshIfStale(90_000);
     const nextTab = next as StaffTab;
     if (nextTab === activeTab) return;
     setTabHistory((prev) => [...prev, activeTab]);

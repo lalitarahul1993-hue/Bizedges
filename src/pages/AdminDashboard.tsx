@@ -23,6 +23,7 @@ import {
 import type { Invoice } from '../types';
 import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
+import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { PLAN_LABELS } from '../data/demoData';
 import { isShopAccessBlocked, todayISODate } from '../utils/formatters';
@@ -81,6 +82,7 @@ export function AdminDashboard() {
     activatePaidPlan,
   } = useApp();
   const { setMode, caData, clinicData } = useWorkspaceMode();
+  const { refreshIfStale } = useFirebaseSync();
 
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [crmQuickAction, setCrmQuickAction] = useState<CrmQuickAction>(null);
@@ -120,6 +122,7 @@ export function AdminDashboard() {
   }, [shop, mode, setMode]);
 
   const handleSelectTab = (next: string) => {
+    void refreshIfStale(90_000);
     if (next === 'staff_ops') {
       setStaffInitialSubTab('ops');
       if (activeTab !== 'staff') {

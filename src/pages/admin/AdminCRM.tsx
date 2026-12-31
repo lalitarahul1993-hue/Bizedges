@@ -8,7 +8,6 @@ import {
   Edit3,
   FileSpreadsheet,
   FileText,
-  HardDrive,
   IndianRupee,
   Kanban,
   LifeBuoy,
@@ -150,7 +149,8 @@ export function AdminCRM({
     deleteCrmTicket,
   } = useApp();
 
-  const { quotaExceeded, lastBackupAt, syncCloudBackup, firebaseUser } = useFirebaseSync();
+  const { lastBackupAt, syncCloudBackup, refreshFromCloud, refreshingCloud, firebaseUser } =
+    useFirebaseSync();
   const [backingUp, setBackingUp] = useState(false);
 
   const [activeTab, setActiveTab] = useState<CrmPowerTab>(initialTab);
@@ -498,36 +498,42 @@ export function AdminCRM({
             CRM &amp; Sales Power Center
           </h2>
           <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500">
-            <span>Local-first CRM: instant saves with optional cloud backup.</span>
-            {quotaExceeded ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-[11px]">
-                <HardDrive className="w-3 h-3" />
-                Offline/Local Mode Active - Data Saved Safely
-              </span>
-            ) : lastBackupAt ? (
+            <span>Cloud-synced across devices via Firebase Firestore.</span>
+            {lastBackupAt && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-[11px]">
                 <CheckCircle2 className="w-3 h-3" />
-                Backed up {lastBackupAt}
+                Synced {lastBackupAt}
               </span>
-            ) : null}
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {firebaseUser && (
-            <button
-              type="button"
-              onClick={handleCloudBackup}
-              disabled={backingUp}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-60"
-            >
-              {backingUp ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CloudUpload className="w-3.5 h-3.5 text-indigo-700" />
-              )}
-              Sync Cloud Backup
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void refreshFromCloud(false)}
+                disabled={refreshingCloud}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${refreshingCloud ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={handleCloudBackup}
+                disabled={backingUp}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-60"
+              >
+                {backingUp ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CloudUpload className="w-3.5 h-3.5 text-indigo-700" />
+                )}
+                Sync Now
+              </button>
+            </>
           )}
           <button
             type="button"

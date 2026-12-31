@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, LogOut, Menu, X } from 'lucide-react';
+import { ArrowLeft, LogOut, Menu, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { BrandLogo } from './BrandLogo';
@@ -47,7 +47,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const navigate = useNavigate();
   const { session } = useApp();
-  const { signOutAll } = useFirebaseSync();
+  const { signOutAll, refreshFromCloud, refreshingCloud, lastSyncedAt } = useFirebaseSync();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
@@ -329,7 +329,21 @@ export function DashboardShell({
 
           {headerSwitcher && <div className="flex items-center justify-center">{headerSwitcher}</div>}
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void refreshFromCloud(false)}
+              disabled={refreshingCloud}
+              title={lastSyncedAt ? `Refresh from cloud (Last synced ${lastSyncedAt})` : 'Refresh latest data from cloud'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap disabled:opacity-60 ${
+                isDark
+                  ? 'text-slate-200 bg-[#09152B] border-sky-400/25 hover:bg-[#0D1E3D]'
+                  : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingCloud ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{refreshingCloud ? 'Syncing...' : 'Refresh'}</span>
+            </button>
             {headerAction}
             <div
               className={`hidden xl:flex items-center gap-2 pl-2.5 border-l text-xs ${

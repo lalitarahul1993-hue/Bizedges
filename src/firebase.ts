@@ -241,6 +241,47 @@ export function sanitizeForFirestore(value: unknown, currentKey?: string): unkno
 }
 
 /**
+ * Deterministic JSON stringify with recursively sorted object keys so comparing
+ * Firestore records against React state never triggers false echo writes due to key ordering.
+ */
+export function canonicalStringify(value: unknown): string {
+  const normalize = (val: unknown): unknown => {
+    if (val === null || val === undefined || typeof val !== 'object') {
+      return val;
+    }
+    if (Array.isArray(val)) {
+      return val.map(normalize);
+    }
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(val as Record<string, unknown>).sort()) {
+      const v = (val as Record<string, unknown>)[key];
+      if (v !== undefined) {
+        sorted[key] = normalize(v);
+      }
+    }
+    return sorted;
+  };
+  return JSON.stringify(normalize(value));
+}
+
+export function extractFirebaseErrorInfo(err: unknown): { code: string; message: string } {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : 'unknown';
+  let message = err instanceof Error ? err.message : String(err);
+  try {
+    if (message.startsWith('{')) {
+      const parsed = JSON.parse(message) as { error?: string };
+      if (parsed?.error) message = parsed.error;
+    }
+  } catch {
+    // keep raw message
+  }
+  return { code, message };
+}
+
+/**
  * Ensures any record ID complies with firestore.rules isValidId(): ^[a-zA-Z0-9_\-]+$ (max 128).
  */
 export function toSafeDocId(collectionName: CloudRecordCollection, rawId: string): string {
@@ -252,7 +293,8 @@ export function toSafeDocId(collectionName: CloudRecordCollection, rawId: string
 export async function ensureUserProfileDoc(
   user: User,
   workspaceMode: WorkspaceMode,
-  displayNameOverride?: string
+  displayNameOverride?: string,
+  knownProfile?: CloudUserProfile | null
 ): Promise<void> {
   const userPath = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
@@ -262,6 +304,35 @@ export async function ensureUserProfileDoc(
     .slice(0, 120);
 
   try {
+    if (knownProfile !== undefined) {
+      if (!knownProfile) {
+        await setDoc(
+          ref,
+          {
+            ownerId: user.uid,
+            email: safeEmail,
+            displayName: safeName,
+            workspaceMode,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } else if (
+        knownProfile.email !== safeEmail ||
+        knownProfile.displayName !== safeName ||
+        knownProfile.workspaceMode !== workspaceMode
+      ) {
+        await updateDoc(ref, {
+          displayName: safeName,
+          email: safeEmail,
+          workspaceMode,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return;
+    }
+
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       await setDoc(
@@ -296,50 +367,63 @@ export async function ensureUserProfileDoc(
   }
 }
 
-export async function loadUserCloudData(uid: string): Promise<{
+export async function loadUserCloudData(
+  uid: string,
+  options?: {
+    pageSize?: number;
+    maxPages?: number;
+    startAfterDoc?: QueryDocumentSnapshot<DocumentData> | null;
+  }
+): Promise<{
   profile: CloudUserProfile | null;
   records: CloudRecordEntry[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
 }> {
   const userPath = `users/${uid}`;
   const recordsPath = `users/${uid}/records`;
   let profile: CloudUserProfile | null = null;
+  const pageSize = Math.min(Math.max(options?.pageSize ?? 200, 10), 300);
+  const maxPages = Math.min(Math.max(options?.maxPages ?? 1, 1), 3);
 
-  try {
-    const profileSnap = await getDoc(doc(db, 'users', uid));
-    if (profileSnap.exists()) {
-      const p = profileSnap.data();
-      profile = {
-        ownerId: String(p.ownerId || uid),
-        email: String(p.email || ''),
-        displayName: String(p.displayName || ''),
-        workspaceMode:
-          p.workspaceMode === 'ca_tax' || p.workspaceMode === 'doctor_clinic'
-            ? p.workspaceMode
-            : 'retail_factory',
-      };
+  // Skip re-reading profile when fetching subsequent pagination pages
+  if (!options?.startAfterDoc) {
+    try {
+      const profileSnap = await getDoc(doc(db, 'users', uid));
+      if (profileSnap.exists()) {
+        const p = profileSnap.data();
+        profile = {
+          ownerId: String(p.ownerId || uid),
+          email: String(p.email || ''),
+          displayName: String(p.displayName || ''),
+          workspaceMode:
+            p.workspaceMode === 'ca_tax' || p.workspaceMode === 'doctor_clinic'
+              ? p.workspaceMode
+              : 'retail_factory',
+        };
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, userPath);
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
   }
 
   const records: CloudRecordEntry[] = [];
-  try {
-    const PAGE_SIZE = 500;
-    const MAX_PAGES = 10;
-    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = options?.startAfterDoc || null;
+  let hasMore = false;
 
-    for (let page = 0; page < MAX_PAGES; page++) {
+  try {
+    for (let page = 0; page < maxPages; page++) {
       const q: Query<DocumentData> = lastDoc
         ? query(
             collection(db, 'users', uid, 'records'),
             where('ownerId', '==', uid),
             startAfter(lastDoc),
-            limit(PAGE_SIZE)
+            limit(pageSize)
           )
         : query(
             collection(db, 'users', uid, 'records'),
             where('ownerId', '==', uid),
-            limit(PAGE_SIZE)
+            limit(pageSize)
           );
 
       const snap: QuerySnapshot<DocumentData> = await getDocs(q);
@@ -354,14 +438,18 @@ export async function loadUserCloudData(uid: string): Promise<{
         }
       });
 
-      if (snap.size < PAGE_SIZE) break;
+      if (snap.size < pageSize) {
+        hasMore = false;
+        break;
+      }
       lastDoc = snap.docs[snap.docs.length - 1];
+      hasMore = true;
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, recordsPath);
   }
 
-  return { profile, records };
+  return { profile, records, lastDoc, hasMore };
 }
 
 export interface BatchSyncItem {
@@ -375,7 +463,8 @@ export async function batchSyncUserRecords(
   user: User,
   workspaceMode: WorkspaceMode,
   upserts: BatchSyncItem[],
-  deletes: string[]
+  deletes: string[],
+  options?: { knownParentExists?: boolean }
 ): Promise<void> {
   if (upserts.length === 0 && deletes.length === 0) return;
 
@@ -385,12 +474,14 @@ export async function batchSyncUserRecords(
   const safeEmail = (user.email || '').trim().slice(0, 254);
   const safeName = (user.displayName || safeEmail.split('@')[0] || 'Owner').trim().slice(0, 120);
 
-  let parentExists = false;
-  try {
-    const parentSnap = await getDoc(profileRef);
-    parentExists = parentSnap.exists();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
+  let parentExists = options?.knownParentExists ?? false;
+  if (options?.knownParentExists === undefined) {
+    try {
+      const parentSnap = await getDoc(profileRef);
+      parentExists = parentSnap.exists();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, userPath);
+    }
   }
 
   // Firestore writeBatch supports up to 500 ops; chunk conservatively at 350.
@@ -456,9 +547,19 @@ export async function batchSyncUserRecords(
 
     try {
       await batch.commit();
-    } catch {
-      // Safe per-document fallback: never lose or overwrite an existing cloud record
-      // if one doc already existed with an immutable createdAt or was updated externally.
+    } catch (batchErr) {
+      const { code, message } = extractFirebaseErrorInfo(batchErr);
+      console.error('[Firestore] batchSyncUserRecords failed:', code, message, batchErr);
+      // NEVER amplify quota/permission errors into hundreds of per-document fallback reads/writes!
+      if (
+        isQuotaExceededError(batchErr) ||
+        code === 'permission-denied' ||
+        code === 'unauthenticated' ||
+        slice.length > 10
+      ) {
+        throw batchErr;
+      }
+      // Small-slice recovery only for transient doc-level mismatch (e.g., updateDoc on missing doc)
       for (const op of slice) {
         const docId = op.kind === 'upsert' ? op.item.docId : op.docId;
         const ref = doc(db, 'users', user.uid, 'records', docId);
@@ -467,9 +568,8 @@ export async function batchSyncUserRecords(
             await deleteDoc(ref);
           } else {
             const sanitized = sanitizeForFirestore(op.item.data) as Record<string, unknown>;
-            const existingSnap = await getDoc(ref);
-            if (!existingSnap.exists()) {
-              const boundedData = Object.fromEntries(Object.entries(sanitized).slice(0, 58));
+            const boundedData = Object.fromEntries(Object.entries(sanitized).slice(0, 58));
+            if (op.item.isNew) {
               await setDoc(
                 ref,
                 {
@@ -482,9 +582,6 @@ export async function batchSyncUserRecords(
                 { merge: true }
               );
             } else {
-              const existingData = (existingSnap.data()?.data || {}) as Record<string, unknown>;
-              const mergedData = { ...existingData, ...sanitized };
-              const boundedData = Object.fromEntries(Object.entries(mergedData).slice(0, 58));
               await updateDoc(ref, {
                 data: boundedData,
                 updatedAt: serverTimestamp(),
@@ -492,7 +589,8 @@ export async function batchSyncUserRecords(
             }
           }
         } catch (docErr) {
-          handleFirestoreError(docErr, OperationType.WRITE, `${recordsPath}/${docId}`);
+          console.error('[Firestore] per-doc sync failed:', `${recordsPath}/${docId}`, docErr);
+          throw docErr;
         }
       }
     }
@@ -872,7 +970,7 @@ export interface WorkforceUpsertResult {
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
-export async function upsertWorkforceItem(params: {
+export interface WorkforceBatchItem {
   syncKey: string;
   ownerUid: string;
   shopId: string;
@@ -882,84 +980,120 @@ export async function upsertWorkforceItem(params: {
   data: Record<string, unknown>;
   updatedByRole: 'admin' | 'staff';
   deleted?: boolean;
-}): Promise<WorkforceUpsertResult> {
-  const { syncKey, ownerUid, shopId, staffId, collection: col, rawId, data, updatedByRole, deleted = false } = params;
-  if (!/^[a-f0-9]{64}$/.test(syncKey)) {
-    return { ok: false, code: 'invalid-channel', message: 'Missing or invalid live sync key.' };
-  }
-  if (!VALID_ID_RE.test(ownerUid)) {
-    return { ok: false, code: 'missing-owner', message: 'Missing company owner ID on sync channel. Please sign in again.' };
-  }
-  const safeShopId = String(shopId || '').slice(0, 120);
-  if (!safeShopId) {
-    return { ok: false, code: 'missing-shop', message: 'Missing shop ID.' };
-  }
+  knownExists?: boolean;
+}
 
-  const itemId = toSafeDocId(col, rawId);
-  const ref = doc(db, 'workforce', syncKey, 'items', itemId);
-  const sanitized = sanitizeForFirestore(data) as Record<string, unknown>;
-  const boundedEntries = Object.entries(sanitized).slice(0, 44);
-  const boundedData = Object.fromEntries(boundedEntries);
+/**
+ * Writes multiple workforce records in a single Firestore writeBatch with zero extra getDoc reads.
+ * Uses merge setDoc for new docs and updateDoc for known existing docs to preserve immutable fields.
+ */
+export async function batchUpsertWorkforceItems(
+  items: WorkforceBatchItem[]
+): Promise<WorkforceUpsertResult> {
+  if (items.length === 0) return { ok: true };
 
+  const CHUNK_SIZE = 300;
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      try {
-        await setDoc(
-          ref,
-          {
-            ownerUid,
-            shopId: safeShopId,
-            staffId: (staffId || '').slice(0, 120),
-            collection: col,
-            itemId,
+    for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+      const slice = items.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const item of slice) {
+        if (!/^[a-f0-9]{64}$/.test(item.syncKey)) {
+          return { ok: false, code: 'invalid-channel', message: 'Missing or invalid live sync key.' };
+        }
+        if (!VALID_ID_RE.test(item.ownerUid)) {
+          return { ok: false, code: 'missing-owner', message: 'Missing company owner ID on sync channel.' };
+        }
+        const safeShopId = String(item.shopId || '').slice(0, 120);
+        if (!safeShopId) {
+          return { ok: false, code: 'missing-shop', message: 'Missing shop ID.' };
+        }
+        const itemId = toSafeDocId(item.collection, item.rawId);
+        const ref = doc(db, 'workforce', item.syncKey, 'items', itemId);
+        const sanitized = sanitizeForFirestore(item.data) as Record<string, unknown>;
+        const boundedData = Object.fromEntries(Object.entries(sanitized).slice(0, 44));
+        const deleted = Boolean(item.deleted);
+
+        if (item.knownExists) {
+          batch.update(ref, {
+            staffId: (item.staffId || '').slice(0, 120),
             data: boundedData,
-            updatedByRole,
+            updatedByRole: item.updatedByRole,
             deleted,
-            createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      } catch (createErr) {
-        // Concurrent create may have happened between getDoc and setDoc — retry as updateDoc
-        const retrySnap = await getDoc(ref);
-        if (!retrySnap.exists()) throw createErr;
-        const existingData = (retrySnap.data()?.data || {}) as Record<string, unknown>;
-        const mergedData = deleted
-          ? boundedData
-          : Object.fromEntries(Object.entries({ ...existingData, ...boundedData }).slice(0, 44));
-        await updateDoc(ref, {
-          staffId: (staffId || '').slice(0, 120),
-          data: mergedData,
-          updatedByRole,
-          deleted,
-          updatedAt: serverTimestamp(),
-        });
+          });
+        } else {
+          batch.set(
+            ref,
+            {
+              ownerUid: item.ownerUid,
+              shopId: safeShopId,
+              staffId: (item.staffId || '').slice(0, 120),
+              collection: item.collection,
+              itemId,
+              data: boundedData,
+              updatedByRole: item.updatedByRole,
+              deleted,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
       }
-    } else {
-      const existingData = (snap.data()?.data || {}) as Record<string, unknown>;
-      const mergedData = deleted
-        ? boundedData
-        : Object.fromEntries(Object.entries({ ...existingData, ...boundedData }).slice(0, 44));
-      await updateDoc(ref, {
-        staffId: (staffId || '').slice(0, 120),
-        data: mergedData,
-        updatedByRole,
-        deleted,
-        updatedAt: serverTimestamp(),
-      });
+      await batch.commit();
     }
     return { ok: true };
   } catch (error) {
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : 'unknown';
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn('Workforce sync write failed:', itemId, code, message);
+    const { code, message } = extractFirebaseErrorInfo(error);
+    console.error('[Firestore] batchUpsertWorkforceItems failed:', code, message, error);
     return { ok: false, code, message };
   }
+}
+
+export async function upsertWorkforceItem(
+  params: WorkforceBatchItem
+): Promise<WorkforceUpsertResult> {
+  return batchUpsertWorkforceItems([params]);
+}
+
+/**
+ * One-time bounded getDocs fetch for workforce items — replaces continuous onSnapshot
+ * listeners so daily Firestore read quota stays lean across multiple devices.
+ */
+export async function fetchWorkforceItemsOnce(
+  syncKey: string,
+  shopId: string,
+  maxItems = 100
+): Promise<WorkforceCloudItem[]> {
+  if (!/^[a-f0-9]{64}$/.test(syncKey) || !shopId) {
+    return [];
+  }
+  const q = query(
+    collection(db, 'workforce', syncKey, 'items'),
+    where('shopId', '==', shopId),
+    limit(Math.min(Math.max(maxItems, 10), 250))
+  );
+  const snap = await getDocs(q);
+  const items: WorkforceCloudItem[] = [];
+  snap.forEach((docSnap) => {
+    const d = docSnap.data();
+    if (typeof d.collection === 'string' && d.data && typeof d.data === 'object') {
+      const updatedAt = d.updatedAt as { toMillis?: () => number } | undefined;
+      items.push({
+        ownerUid: String(d.ownerUid || ''),
+        shopId: String(d.shopId || ''),
+        staffId: String(d.staffId || ''),
+        collection: d.collection as WorkforceCollection,
+        itemId: String(d.itemId || docSnap.id),
+        data: d.data as Record<string, unknown>,
+        updatedByRole: d.updatedByRole === 'admin' ? 'admin' : 'staff',
+        deleted: Boolean(d.deleted),
+        updatedAtMs: typeof updatedAt?.toMillis === 'function' ? updatedAt.toMillis() : 0,
+      });
+    }
+  });
+  return items;
 }
 
 export function subscribeWorkforceItems(
@@ -974,7 +1108,7 @@ export function subscribeWorkforceItems(
   const q = query(
     collection(db, 'workforce', syncKey, 'items'),
     where('shopId', '==', shopId),
-    limit(500)
+    limit(100)
   );
   return onSnapshot(
     q,
