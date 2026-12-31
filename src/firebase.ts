@@ -1,10 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -43,6 +45,11 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fallback to Firebase default persistence if localStorage is restricted
+  });
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -590,12 +597,50 @@ export function isStandaloneTopWindow(): boolean {
   }
 }
 
+const GOOGLE_REDIRECT_PENDING_KEY = 'royal_bizedge_google_redirect_pending_v1';
+const GOOGLE_REDIRECT_TTL_MS = 10 * 60 * 1000;
+
+export function markGoogleRedirectPending(): void {
+  try {
+    localStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearGoogleRedirectPending(): void {
+  try {
+    localStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasGoogleRedirectPending(): boolean {
+  try {
+    const raw = localStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    if (!Number.isFinite(ts) || Date.now() - ts > GOOGLE_REDIRECT_TTL_MS) {
+      localStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function signInWithGoogleAuth(): Promise<User> {
+  clearGoogleRedirectPending();
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
 
 export async function signInWithGoogleRedirectAuth(): Promise<void> {
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
+  markGoogleRedirectPending();
   await signInWithRedirect(auth, googleProvider);
 }
 

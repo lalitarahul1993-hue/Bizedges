@@ -29,6 +29,12 @@ import { BrandLogo } from '../components/BrandLogo';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { useApp } from '../context/AppContext';
 import { launchRazorpayCheckout } from '../utils/razorpay';
+import hero3dImage from '../assets/images/hero_3d_command_hub_1797322215029.jpg';
+import factoryImage from '../assets/images/store_enterprise_factory_1797322214768.jpg';
+import kiranaImage from '../assets/images/store_kirana_1796738037830.jpg';
+import clothingImage from '../assets/images/store_clothing_1796738037883.jpg';
+import stationeryImage from '../assets/images/store_stationery_1796738039218.jpg';
+import electronicsImage from '../assets/images/store_electronics_1796738039179.jpg';
 
 interface PaymentFeedbackState {
   status: 'success' | 'error';
@@ -40,8 +46,8 @@ interface PaymentFeedbackState {
   savedToAccount?: boolean;
 }
 
-const HERO_3D_IMAGE = '/src/assets/images/hero_3d_command_hub_1797322215029.jpg';
-const FACTORY_IMAGE = '/src/assets/images/store_enterprise_factory_1797322214768.jpg';
+const HERO_3D_IMAGE = hero3dImage;
+const FACTORY_IMAGE = factoryImage;
 
 const RETAIL_SEGMENTS: Array<{
   title: string;
@@ -54,7 +60,7 @@ const RETAIL_SEGMENTS: Array<{
     title: 'Kirana & General Stores',
     category: 'Kirana & General Store',
     subtitle: 'Fast daily rashan billing with weight & pack units',
-    image: '/src/assets/images/store_kirana_1796738037830.jpg',
+    image: kiranaImage,
     points: [
       'Bill in kg, litre, or pack units',
       'Instant low-stock alerts for staples',
@@ -65,7 +71,7 @@ const RETAIL_SEGMENTS: Array<{
     title: 'Clothing & Garment Shops',
     category: 'Clothing & Garments',
     subtitle: 'Track kurtas, sarees, and seasonal collections cleanly',
-    image: '/src/assets/images/store_clothing_1796738037883.jpg',
+    image: clothingImage,
     points: [
       '5% & 12% apparel GST slab auto-split',
       'Hide wholesale purchase rates from staff',
@@ -76,7 +82,7 @@ const RETAIL_SEGMENTS: Array<{
     title: 'Stationery & Book Stores',
     category: 'Stationery & Books',
     subtitle: 'Manage hundreds of fast-moving SKUs without leakage',
-    image: '/src/assets/images/store_stationery_1796738039218.jpg',
+    image: stationeryImage,
     points: [
       'Instant SKU search during peak rush hours',
       'Automatic stock deduction per item sold',
@@ -87,7 +93,7 @@ const RETAIL_SEGMENTS: Array<{
     title: 'Electronics & Hardware',
     category: 'Electronics & Hardware',
     subtitle: 'HSN-compliant tax invoices for B2B & walk-in buyers',
-    image: '/src/assets/images/store_electronics_1796738039179.jpg',
+    image: electronicsImage,
     points: [
       'Toggle CGST+SGST or IGST in one click',
       'Custom warranty terms printed on every bill',

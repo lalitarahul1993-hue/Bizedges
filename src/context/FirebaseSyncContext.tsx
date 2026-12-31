@@ -6,6 +6,7 @@ import {
   batchSyncUserRecords,
   batchUpsertWorkforceItems,
   canonicalStringify,
+  clearGoogleRedirectPending,
   computeStaffCredentialKey,
   consumeGoogleRedirectResult,
   deleteStaffLoginCloud,
@@ -14,6 +15,7 @@ import {
   fetchWorkforceItemsOnce,
   formatFirebaseAuthError,
   getOrCreateWorkforceChannel,
+  hasGoogleRedirectPending,
   isStandaloneTopWindow,
   loadUserCloudData,
   lookupStaffLoginCloud,
@@ -272,6 +274,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const initialLoadedUidRef = useRef<string | null>(null);
   const cloudLoadedSuccessfullyRef = useRef<string | null>(null);
   const skipDeletesOnNextPushRef = useRef(true);
+  const redirectHandledRef = useRef(false);
   const hydrateInFlightRef = useRef<{ uid: string; promise: Promise<{ hasShop: boolean }> } | null>(null);
   const hydratingRef = useRef(false);
   const lastHydrateEndMsRef = useRef<number>(0);
@@ -673,32 +676,61 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     [mergeWorkforceItems, notifyErrorToast]
   );
 
-  // Consume Google redirect result on standalone browsers (e.g., mobile Chrome)
+  const finalizeGoogleRedirectUser = useCallback(
+    async (user: FirebaseUser) => {
+      if (redirectHandledRef.current) return;
+      redirectHandledRef.current = true;
+      clearGoogleRedirectPending();
+      setFirebaseUser(user);
+      const { hasShop } = await hydrateForUser(user, true);
+      if (hasShop) {
+        pushToast('Signed in with Google & synced from Firestore', 'success');
+        setPendingGoogleRedirect({
+          status: 'signed_in',
+          email: user.email || undefined,
+          displayName: user.displayName || undefined,
+        });
+      } else {
+        setPendingGoogleRedirect({
+          status: 'needs_onboarding',
+          email: user.email || '',
+          displayName: user.displayName || '',
+        });
+      }
+    },
+    [hydrateForUser, pushToast]
+  );
+
+  // Consume Google redirect result on standalone browsers (e.g., mobile Chrome / Vercel)
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       if (!isStandaloneTopWindow()) return;
+      const hadPendingRedirect = hasGoogleRedirectPending();
       try {
         const redirectUser = await consumeGoogleRedirectResult();
-        if (!redirectUser || cancelled) return;
-        setFirebaseUser(redirectUser);
-        const { hasShop } = await hydrateForUser(redirectUser, true);
         if (cancelled) return;
-        if (hasShop) {
-          pushToast('Signed in with Google & synced from Firestore', 'success');
-          setPendingGoogleRedirect({
-            status: 'signed_in',
-            email: redirectUser.email || undefined,
-            displayName: redirectUser.displayName || undefined,
-          });
-        } else {
-          setPendingGoogleRedirect({
-            status: 'needs_onboarding',
-            email: redirectUser.email || '',
-            displayName: redirectUser.displayName || '',
-          });
+        if (redirectUser) {
+          await finalizeGoogleRedirectUser(redirectUser);
+          return;
+        }
+        if (hadPendingRedirect) {
+          if (typeof auth.authStateReady === 'function') {
+            await auth.authStateReady();
+          }
+          if (cancelled) return;
+          if (auth.currentUser) {
+            await finalizeGoogleRedirectUser(auth.currentUser);
+            return;
+          }
+          clearGoogleRedirectPending();
+          pushToast(
+            'Google login did not finish after redirect. Open this site in Chrome (not an in-app browser) and allow cookies/popups, then try Continue with Google again.',
+            'warning'
+          );
         }
       } catch (err) {
+        clearGoogleRedirectPending();
         if (!cancelled) {
           pushToast(formatFirebaseAuthError(err), 'warning');
         }
@@ -707,7 +739,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     return () => {
       cancelled = true;
     };
-  }, [hydrateForUser, pushToast]);
+  }, [finalizeGoogleRedirectUser, pushToast]);
 
   // Subscribe to Firebase Auth readiness
   useEffect(() => {
@@ -732,13 +764,19 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         return;
       }
 
+      if (hasGoogleRedirectPending() && !redirectHandledRef.current) {
+        await finalizeGoogleRedirectUser(user);
+        setAuthReady(true);
+        return;
+      }
+
       if (initialLoadedUidRef.current !== user.uid) {
         await hydrateForUser(user, false);
       }
       setAuthReady(true);
     });
     return unsub;
-  }, [hydrateForUser]);
+  }, [finalizeGoogleRedirectUser, hydrateForUser]);
 
   // Debounced diff-based batched push to Firestore under users/{uid}/records.
   // Compares canonical sorted-key JSON hashes so reading from Firestore NEVER echoes back!
@@ -1395,12 +1433,13 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           : '';
       if (
         isStandaloneTopWindow() &&
-        (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request')
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
       ) {
         try {
           await signInWithGoogleRedirectAuth();
           return { ok: true, redirecting: true };
         } catch (redirectErr) {
+          clearGoogleRedirectPending();
           return { ok: false, error: formatFirebaseAuthError(redirectErr) };
         }
       }
