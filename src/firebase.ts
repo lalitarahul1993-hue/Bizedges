@@ -1,10 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
   browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
+  linkWithCredential,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
@@ -82,6 +84,10 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const rawCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : undefined;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -99,8 +105,12 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error('Firestore Error:', rawCode || 'unknown', JSON.stringify(errInfo));
+  const wrapped = new Error(JSON.stringify(errInfo)) as Error & { code?: string };
+  if (rawCode) {
+    wrapped.code = rawCode;
+  }
+  throw wrapped;
 }
 
 export function isQuotaExceededError(err: unknown): boolean {
@@ -871,13 +881,23 @@ export async function getOrCreateWorkforceChannel(
   let recExists = false;
 
   // Read existing channel record — never blindly overwrite on a transient read error
-  const recSnap = await getDoc(channelRecRef);
-  recExists = recSnap.exists();
-  if (recExists) {
-    const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
-    if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
-      syncKey = existingData.syncKey;
+  try {
+    const recSnap = await getDoc(channelRecRef);
+    recExists = recSnap.exists();
+    if (recExists) {
+      const existingData = recSnap.data()?.data as { syncKey?: unknown } | undefined;
+      if (typeof existingData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(existingData.syncKey)) {
+        syncKey = existingData.syncKey;
+      }
     }
+  } catch (error) {
+    const { code, message } = extractFirebaseErrorInfo(error);
+    console.error('[WorkforceChannel] Failed reading channel record:', code, message, {
+      uid: user.uid,
+      shopId: safeShopId,
+      docId: safeDocId,
+    });
+    handleFirestoreError(error, OperationType.GET, `users/${user.uid}/records/${safeDocId}`);
   }
 
   const persistSyncKey = async (nextKey: string, existsAlready: boolean) => {
@@ -926,16 +946,29 @@ export async function getOrCreateWorkforceChannel(
     try {
       await persistSyncKey(syncKey, recExists);
     } catch (error) {
+      const { code, message } = extractFirebaseErrorInfo(error);
+      console.error('[WorkforceChannel] Failed persisting channel record:', code, message, {
+        uid: user.uid,
+        shopId: safeShopId,
+        docId: safeDocId,
+      });
       // Handle race where another tab created the channel doc concurrently
-      const retrySnap = await getDoc(channelRecRef);
-      if (retrySnap.exists()) {
-        const retryData = retrySnap.data()?.data as { syncKey?: unknown } | undefined;
-        if (typeof retryData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(retryData.syncKey)) {
-          syncKey = retryData.syncKey;
+      try {
+        const retrySnap = await getDoc(channelRecRef);
+        if (retrySnap.exists()) {
+          const retryData = retrySnap.data()?.data as { syncKey?: unknown } | undefined;
+          if (typeof retryData?.syncKey === 'string' && /^[a-f0-9]{64}$/.test(retryData.syncKey)) {
+            syncKey = retryData.syncKey;
+          } else {
+            await persistSyncKey(syncKey, true);
+          }
         } else {
-          await persistSyncKey(syncKey, true);
+          handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/records/${safeDocId}`);
         }
-      } else {
+      } catch (retryError) {
+        if (retryError instanceof Error && retryError.message.startsWith('{')) {
+          throw retryError;
+        }
         handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}/records/${safeDocId}`);
       }
     }
@@ -1182,6 +1215,44 @@ export async function signUpWithEmailAuth(
 
 export async function sendFirebasePasswordResetEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function linkPasswordToCurrentUser(
+  email: string,
+  password: string
+): Promise<{ ok: boolean; code?: string; error?: string }> {
+  const current = auth.currentUser;
+  if (!current) {
+    return { ok: false, code: 'auth/no-current-user', error: 'No active signed-in session found.' };
+  }
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanPassword = password.trim();
+  if (!cleanEmail || cleanPassword.length < 6) {
+    return {
+      ok: false,
+      code: 'auth/weak-password',
+      error: 'Please enter a password with at least 6 characters.',
+    };
+  }
+  try {
+    const credential = EmailAuthProvider.credential(cleanEmail, cleanPassword);
+    await linkWithCredential(current, credential);
+    return { ok: true };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : 'unknown';
+    console.warn('[FirebaseAuth] Password link skipped/failed:', code, err);
+    if (code === 'auth/provider-already-linked' || code === 'auth/credential-already-in-use') {
+      return {
+        ok: false,
+        code,
+        error: 'An email/password login is already linked to this account.',
+      };
+    }
+    return { ok: false, code, error: formatFirebaseAuthError(err) };
+  }
 }
 
 export async function signOutFirebaseAuth(): Promise<void> {

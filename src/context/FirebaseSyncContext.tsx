@@ -17,6 +17,7 @@ import {
   getOrCreateWorkforceChannel,
   hasGoogleRedirectPending,
   isStandaloneTopWindow,
+  linkPasswordToCurrentUser,
   loadUserCloudData,
   lookupStaffLoginCloud,
   sanitizeForFirestore,
@@ -78,6 +79,10 @@ interface FirebaseSyncContextValue {
   hasMoreCloudRecords: boolean;
   lastSyncedAt: string | null;
   lastBackupAt: string | null;
+  ownerSyncKeys: Record<string, string>;
+  staffSyncError: string;
+  staffSyncBusy: boolean;
+  retryStaffSyncChannel: (shopId?: string) => Promise<{ ok: boolean; error?: string }>;
   refreshFromCloud: (silent?: boolean) => Promise<void>;
   refreshIfStale: (minAgeMs?: number) => void;
   loadMoreFromCloud: () => Promise<void>;
@@ -100,6 +105,10 @@ interface FirebaseSyncContextValue {
     password: string,
     displayName: string
   ) => Promise<{ ok: boolean; user?: FirebaseUser; error?: string }>;
+  linkPassword: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; code?: string; error?: string }>;
   loginStaffCloud: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
   signOutAll: () => Promise<void>;
@@ -253,6 +262,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [pendingGoogleRedirect, setPendingGoogleRedirect] = useState<PendingGoogleRedirect | null>(null);
   const [ownerSyncKeys, setOwnerSyncKeys] = useState<Record<string, string>>({});
+  const [staffSyncError, setStaffSyncError] = useState('');
+  const [staffSyncBusy, setStaffSyncBusy] = useState(false);
   const [loadedUid, setLoadedUid] = useState<string | null>(null);
   const [hydrationDoneTick, setHydrationDoneTick] = useState(0);
   const [readyWfChannelKey, setReadyWfChannelKey] = useState('');
@@ -900,14 +911,63 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     notifyErrorToast,
   ]);
 
-  // Ensure every owner shop has a workforce syncKey channel (single pass, no retry loop)
+  const retryStaffSyncChannel = useCallback(
+    async (targetShopId?: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!firebaseUser) {
+        return { ok: false, error: 'Admin is not signed in to cloud sync.' };
+      }
+      const list = targetShopId
+        ? shopsRef.current.filter((s) => s.id === targetShopId)
+        : shopsRef.current.filter((s) => !ownerSyncKeys[s.id]);
+      if (list.length === 0) {
+        return { ok: true };
+      }
+      setStaffSyncBusy(true);
+      setStaffSyncError('');
+      try {
+        const updates: Record<string, string> = {};
+        let lastErr = '';
+        for (const s of list) {
+          try {
+            const key = await getOrCreateWorkforceChannel(firebaseUser, s.id);
+            if (key) {
+              updates[s.id] = key;
+            }
+          } catch (err) {
+            const { code, message } = extractFirebaseErrorInfo(err);
+            const detail = code !== 'unknown' ? `${code}: ${message}` : message;
+            console.error('[FirebaseSync] init staff sync channel failed:', code, message, err);
+            lastErr = detail;
+            break;
+          }
+        }
+        if (Object.keys(updates).length > 0) {
+          setOwnerSyncKeys((prev) => ({ ...prev, ...updates }));
+        }
+        if (lastErr) {
+          setStaffSyncError(lastErr);
+          return { ok: false, error: lastErr };
+        }
+        setStaffSyncError('');
+        return { ok: true };
+      } finally {
+        setStaffSyncBusy(false);
+      }
+    },
+    [firebaseUser, ownerSyncKeys]
+  );
+
+  // Ensure every owner shop has a workforce syncKey channel (single pass, non-blocking)
   useEffect(() => {
     if (!authReady || !firebaseUser || shops.length === 0) return;
     if (loadedUid !== firebaseUser.uid || cloudLoadedSuccessfullyRef.current !== firebaseUser.uid) {
       return;
     }
     const missingShops = shops.filter((s) => !ownerSyncKeys[s.id]);
-    if (missingShops.length === 0) return;
+    if (missingShops.length === 0) {
+      setStaffSyncError('');
+      return;
+    }
 
     let cancelled = false;
     void (async () => {
@@ -919,19 +979,32 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             updates[s.id] = key;
           }
         } catch (err) {
-          notifyErrorToast('Could not initialize staff sync channel', err);
+          const { code, message } = extractFirebaseErrorInfo(err);
+          const detail = code !== 'unknown' ? `${code}: ${message}` : message;
+          console.error('[FirebaseSync] init staff sync channel failed:', code, message, err);
+          if (!cancelled) {
+            setStaffSyncError(detail);
+            // Non-blocking warning so Admin onboarding is never halted
+            const text = formatSyncToast('Staff sync channel pending — retry in Staff Directory', err);
+            const now = Date.now();
+            if (now - lastErrorToastMsRef.current > 4000) {
+              lastErrorToastMsRef.current = now;
+              pushToast(text, 'warning');
+            }
+          }
           break;
         }
       }
       if (!cancelled && Object.keys(updates).length > 0) {
         setOwnerSyncKeys((prev) => ({ ...prev, ...updates }));
+        setStaffSyncError('');
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser, loadedUid, shops, ownerSyncKeys, notifyErrorToast]);
+  }, [authReady, firebaseUser, loadedUid, shops, ownerSyncKeys, pushToast]);
 
   // Sync owner's staff login lookup entries to /staffLogins/{sha256(loginId::password)} (diffed, no retry loop)
   useEffect(() => {
@@ -963,7 +1036,11 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
             }
           } catch (err) {
             hadFailure = true;
-            console.error('[FirebaseSync] Channel creation failed:', err);
+            const { code, message } = extractFirebaseErrorInfo(err);
+            console.error('[FirebaseSync] Channel creation failed:', code, message, err);
+            if (!cancelled) {
+              setStaffSyncError(code !== 'unknown' ? `${code}: ${message}` : message);
+            }
             continue;
           }
         }
@@ -1501,6 +1578,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     [loginStaffFromCloud, pushToast]
   );
 
+  const linkPassword = useCallback(async (email: string, password: string) => {
+    return linkPasswordToCurrentUser(email, password);
+  }, []);
+
   const sendPasswordReset = useCallback(
     async (email: string) => {
       try {
@@ -1543,6 +1624,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     setLoadedUid(null);
     setReadyWfChannelKey('');
     setOwnerSyncKeys({});
+    setStaffSyncError('');
+    setStaffSyncBusy(false);
     logout();
   }, [logout]);
 
@@ -1558,6 +1641,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         hasMoreCloudRecords,
         lastSyncedAt,
         lastBackupAt,
+        ownerSyncKeys,
+        staffSyncError,
+        staffSyncBusy,
+        retryStaffSyncChannel,
         refreshFromCloud,
         refreshIfStale,
         loadMoreFromCloud,
@@ -1567,6 +1654,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        linkPassword,
         loginStaffCloud,
         sendPasswordReset,
         signOutAll,

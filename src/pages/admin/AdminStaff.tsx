@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   ClipboardCheck,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Plus,
   Printer,
+  RefreshCw,
   Trash2,
   UserPlus,
   Users,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { AttendanceRecord, SalarySlip, Shop, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useFirebaseSync } from '../../context/FirebaseSyncContext';
 import {
   formatDateIN,
   formatINR,
@@ -51,12 +54,29 @@ export function AdminStaff({
     regularizationRequests,
     staffClaims,
   } = useApp();
+  const {
+    firebaseUser,
+    isOnline,
+    ownerSyncKeys,
+    staffSyncError,
+    staffSyncBusy,
+    retryStaffSyncChannel,
+  } = useFirebaseSync();
+  const autoRetriedShopRef = useRef<string | null>(null);
 
   const [subTab, setSubTab] = useState<'directory' | 'attendance' | 'payroll' | 'ops'>(initialSubTab);
 
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
+
+  // Retry staff sync channel once cleanly when Admin opens Staff Directory
+  useEffect(() => {
+    if (!firebaseUser || !isOnline || ownerSyncKeys[shop.id]) return;
+    if (autoRetriedShopRef.current === shop.id) return;
+    autoRetriedShopRef.current = shop.id;
+    void retryStaffSyncChannel(shop.id);
+  }, [firebaseUser, isOnline, ownerSyncKeys, shop.id, retryStaffSyncChannel]);
 
   const pendingOpsCount = useMemo(
     () =>
@@ -280,6 +300,28 @@ export function AdminStaff({
 
   return (
     <div className="space-y-6">
+      {/* Non-blocking Staff Cloud Sync Retry Strip */}
+      {firebaseUser && !ownerSyncKeys[shop.id] && staffSyncError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <div className="flex items-start gap-2 text-xs text-amber-950 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-semibold">Staff live sync channel needs initialization</div>
+              <div className="text-[11px] text-amber-800 break-words">{staffSyncError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={staffSyncBusy}
+            onClick={() => void retryStaffSyncChannel(shop.id)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${staffSyncBusy ? 'animate-spin' : ''}`} />
+            {staffSyncBusy ? 'Connecting...' : 'Retry Sync'}
+          </button>
+        </div>
+      )}
+
       {/* Pending Approvals Alert Strip */}
       {pendingOpsCount > 0 && subTab !== 'ops' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">

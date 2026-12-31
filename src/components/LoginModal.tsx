@@ -56,6 +56,7 @@ export function LoginModal({
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    linkPassword,
     loginStaffCloud,
     sendPasswordReset,
     signOutAll,
@@ -293,8 +294,9 @@ export function LoginModal({
 
     setBusy(true);
     try {
+      const trimmedPass = ownerPassword.trim();
       if (!isAlreadyAuthedGoogle) {
-        if (ownerPassword.trim().length < 6) {
+        if (trimmedPass.length < 6) {
           setError('Please set a password with at least 6 characters.');
           return;
         }
@@ -303,6 +305,9 @@ export function LoginModal({
           setError(fbSignup.error || 'Could not create your Firebase account.');
           return;
         }
+      } else if (trimmedPass.length > 0 && trimmedPass.length < 6) {
+        setError('Password must be at least 6 characters (or leave blank for Google-only sign-in).');
+        return;
       }
 
       const verifiedPaymentId = hasPrepaidMatch ? initialPaidPayment?.paymentId : undefined;
@@ -326,6 +331,17 @@ export function LoginModal({
       if (!result.ok || !result.shop) {
         setError(result.error || 'Could not complete onboarding.');
         return;
+      }
+
+      // If a Google-connected owner also entered a password, link it so Email+Password login works too
+      if (isAlreadyAuthedGoogle && trimmedPass.length >= 6) {
+        const linkRes = await linkPassword(cleanEmail, trimmedPass);
+        if (!linkRes.ok && linkRes.code !== 'auth/provider-already-linked') {
+          pushToast(
+            linkRes.error || 'Account created with Google, but password could not be linked right now.',
+            'warning'
+          );
+        }
       }
 
       // Free 1-week trial OR already verified fresh Razorpay payment opens dashboard right away
@@ -856,33 +872,35 @@ export function LoginModal({
                     className="w-full px-3 py-2 text-sm font-mono text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                   />
                 </div>
-                {!googlePendingEmail && (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Set Password *</label>
-                    <div className="relative">
-                      <input
-                        type={showSignupPassword ? 'text' : 'password'}
-                        value={ownerPassword}
-                        onChange={(e) => setOwnerPassword(e.target.value)}
-                        placeholder="Min 6 characters"
-                        className="w-full pl-3 pr-10 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowSignupPassword((prev) => !prev)}
-                        aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
-                      >
-                        {showSignupPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {googlePendingEmail ? 'Set Password (for Email Login)' : 'Set Password *'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showSignupPassword ? 'text' : 'password'}
+                      value={ownerPassword}
+                      onChange={(e) => setOwnerPassword(e.target.value)}
+                      placeholder={
+                        googlePendingEmail ? 'Min 6 chars (optional)' : 'Min 6 characters'
+                      }
+                      className="w-full pl-3 pr-10 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
+                      required={!googlePendingEmail}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSignupPassword((prev) => !prev)}
+                      aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 rounded-md"
+                    >
+                      {showSignupPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
                   </div>
-                )}
+                </div>
               </div>
 
               <div>
