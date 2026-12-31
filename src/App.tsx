@@ -1,7 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
-import { WorkspaceModeProvider } from './context/WorkspaceModeContext';
 import { FirebaseSyncProvider } from './context/FirebaseSyncContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/LandingPage';
@@ -36,9 +35,8 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <WorkspaceModeProvider>
-          <FirebaseSyncProvider>
-            <BrowserRouter>
+        <FirebaseSyncProvider>
+          <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
@@ -73,9 +71,8 @@ export default function App() {
         </Routes>
               <PrintHost />
               <ToastContainer />
-            </BrowserRouter>
-          </FirebaseSyncProvider>
-        </WorkspaceModeProvider>
+          </BrowserRouter>
+        </FirebaseSyncProvider>
       </AppProvider>
     </ErrorBoundary>
   );

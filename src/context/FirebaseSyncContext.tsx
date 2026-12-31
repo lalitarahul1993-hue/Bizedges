@@ -35,8 +35,6 @@ import {
   type WorkforceCollection,
 } from '../firebase';
 import { useApp } from './AppContext';
-import { useWorkspaceMode } from './WorkspaceModeContext';
-import { isLegacyDemoRecord } from '../data/modeSeedData';
 import type {
   AttendanceRecord,
   AttendanceRegularization,
@@ -59,23 +57,6 @@ import type {
   Vendor,
   WorkOrder,
 } from '../types';
-import type {
-  CaClient,
-  CaComplianceTask,
-  CaDocumentChecklistItem,
-  CaDscRecord,
-  CaRetainerInvoice,
-  CaStaffMember,
-  CaWorkspaceData,
-  ClinicMedicine,
-  ClinicPatient,
-  ClinicPrescription,
-  ClinicQueueEntry,
-  ClinicReceipt,
-  ClinicStaffMember,
-  ClinicWorkspaceData,
-  WorkspaceMode,
-} from '../types/modes';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
@@ -140,9 +121,29 @@ function formatSyncToast(prefix: string, err: unknown): string {
     : `${prefix}: ${shortMsg}`;
 }
 
+const REMOVED_CLOUD_COLLECTIONS = new Set<string>([
+  'caProfile',
+  'caClients',
+  'caTasks',
+  'caDocuments',
+  'caDscRecords',
+  'caInvoices',
+  'caStaff',
+  'clinicProfile',
+  'clinicPatients',
+  'clinicQueue',
+  'clinicMedicines',
+  'clinicPrescriptions',
+  'clinicReceipts',
+  'clinicStaff',
+]);
+
+const REMOVED_SHOP_CATEGORIES = new Set<string>(['CA & Tax Consultant', 'Doctor & Clinic']);
+
 function recordsToAppState(records: CloudRecordEntry[]) {
   const byCol = new Map<CloudRecordCollection, Record<string, unknown>[]>();
   for (const r of records) {
+    if (REMOVED_CLOUD_COLLECTIONS.has(String(r.collection))) continue;
     const arr = byCol.get(r.collection) || [];
     arr.push(r.data);
     byCol.set(r.collection, arr);
@@ -170,72 +171,37 @@ function recordsToAppState(records: CloudRecordEntry[]) {
     byCol.has('staffEodReports') ||
     byCol.has('announcements');
 
-  const hasAnyCa =
-    byCol.has('caProfile') ||
-    byCol.has('caClients') ||
-    byCol.has('caTasks') ||
-    byCol.has('caDocuments') ||
-    byCol.has('caDscRecords') ||
-    byCol.has('caInvoices') ||
-    byCol.has('caStaff');
-
-  const hasAnyClinic =
-    byCol.has('clinicProfile') ||
-    byCol.has('clinicPatients') ||
-    byCol.has('clinicQueue') ||
-    byCol.has('clinicMedicines') ||
-    byCol.has('clinicPrescriptions') ||
-    byCol.has('clinicReceipts') ||
-    byCol.has('clinicStaff');
+  const rawShops = (byCol.get('shops') || []) as unknown as Shop[];
+  const removedShopIds = new Set(
+    rawShops.filter((s) => REMOVED_SHOP_CATEGORIES.has(String(s.category || ''))).map((s) => s.id)
+  );
+  const keepShopRecords = <T extends { shopId: string }>(arr: unknown): T[] =>
+    ((arr || []) as T[]).filter((item) => !removedShopIds.has(item.shopId));
 
   return {
     hasAnyRetail,
-    hasAnyCa,
-    hasAnyClinic,
     retail: {
-      shops: (byCol.get('shops') || []) as unknown as Shop[],
-      products: (byCol.get('products') || []) as unknown as Product[],
-      invoices: (byCol.get('invoices') || []) as unknown as Invoice[],
-      staff: (byCol.get('staff') || []) as unknown as StaffMember[],
-      attendance: (byCol.get('attendance') || []) as unknown as AttendanceRecord[],
-      salarySlips: (byCol.get('salarySlips') || []) as unknown as SalarySlip[],
-      crmLeads: (byCol.get('crmLeads') || []) as unknown as CrmLead[],
-      crmQuotations: (byCol.get('crmQuotations') || []) as unknown as CrmQuotation[],
-      crmOrders: (byCol.get('crmOrders') || []) as unknown as CrmOrder[],
-      crmCustomers: (byCol.get('crmCustomers') || []) as unknown as CrmCustomer[],
-      crmTickets: (byCol.get('crmTickets') || []) as unknown as CrmSupportTicket[],
-      vendors: (byCol.get('vendors') || []) as unknown as Vendor[],
-      purchaseOrders: (byCol.get('purchaseOrders') || []) as unknown as PurchaseOrder[],
-      workOrders: (byCol.get('workOrders') || []) as unknown as WorkOrder[],
-      leaveRequests: (byCol.get('leaveRequests') || []) as unknown as StaffLeaveRequest[],
-      regularizationRequests: (byCol.get('regularizationRequests') || []) as unknown as AttendanceRegularization[],
-      staffClaims: (byCol.get('staffClaims') || []) as unknown as StaffClaimRequest[],
-      staffTasks: (byCol.get('staffTasks') || []) as unknown as StaffTask[],
-      staffEodReports: (byCol.get('staffEodReports') || []) as unknown as StaffEodReport[],
-      announcements: (byCol.get('announcements') || []) as unknown as CompanyAnnouncement[],
+      shops: rawShops.filter((s) => !removedShopIds.has(s.id)),
+      products: keepShopRecords<Product>(byCol.get('products')),
+      invoices: keepShopRecords<Invoice>(byCol.get('invoices')),
+      staff: keepShopRecords<StaffMember>(byCol.get('staff')),
+      attendance: keepShopRecords<AttendanceRecord>(byCol.get('attendance')),
+      salarySlips: keepShopRecords<SalarySlip>(byCol.get('salarySlips')),
+      crmLeads: keepShopRecords<CrmLead>(byCol.get('crmLeads')),
+      crmQuotations: keepShopRecords<CrmQuotation>(byCol.get('crmQuotations')),
+      crmOrders: keepShopRecords<CrmOrder>(byCol.get('crmOrders')),
+      crmCustomers: keepShopRecords<CrmCustomer>(byCol.get('crmCustomers')),
+      crmTickets: keepShopRecords<CrmSupportTicket>(byCol.get('crmTickets')),
+      vendors: keepShopRecords<Vendor>(byCol.get('vendors')),
+      purchaseOrders: keepShopRecords<PurchaseOrder>(byCol.get('purchaseOrders')),
+      workOrders: keepShopRecords<WorkOrder>(byCol.get('workOrders')),
+      leaveRequests: keepShopRecords<StaffLeaveRequest>(byCol.get('leaveRequests')),
+      regularizationRequests: keepShopRecords<AttendanceRegularization>(byCol.get('regularizationRequests')),
+      staffClaims: keepShopRecords<StaffClaimRequest>(byCol.get('staffClaims')),
+      staffTasks: keepShopRecords<StaffTask>(byCol.get('staffTasks')),
+      staffEodReports: keepShopRecords<StaffEodReport>(byCol.get('staffEodReports')),
+      announcements: keepShopRecords<CompanyAnnouncement>(byCol.get('announcements')),
     },
-    caData: hasAnyCa
-      ? {
-          firmProfile: byCol.get('caProfile')?.[0] as unknown as CaWorkspaceData['firmProfile'] | undefined,
-          clients: (byCol.get('caClients') || []) as unknown as CaClient[],
-          tasks: (byCol.get('caTasks') || []) as unknown as CaComplianceTask[],
-          documents: (byCol.get('caDocuments') || []) as unknown as CaDocumentChecklistItem[],
-          dscRecords: (byCol.get('caDscRecords') || []) as unknown as CaDscRecord[],
-          invoices: (byCol.get('caInvoices') || []) as unknown as CaRetainerInvoice[],
-          staff: (byCol.get('caStaff') || []) as unknown as CaStaffMember[],
-        }
-      : undefined,
-    clinicData: hasAnyClinic
-      ? {
-          clinicProfile: byCol.get('clinicProfile')?.[0] as unknown as ClinicWorkspaceData['clinicProfile'] | undefined,
-          patients: (byCol.get('clinicPatients') || []) as unknown as ClinicPatient[],
-          queue: (byCol.get('clinicQueue') || []) as unknown as ClinicQueueEntry[],
-          medicines: (byCol.get('clinicMedicines') || []) as unknown as ClinicMedicine[],
-          prescriptions: (byCol.get('clinicPrescriptions') || []) as unknown as ClinicPrescription[],
-          receipts: (byCol.get('clinicReceipts') || []) as unknown as ClinicReceipt[],
-          staff: (byCol.get('clinicStaff') || []) as unknown as ClinicStaffMember[],
-        }
-      : undefined,
   };
 }
 
@@ -272,8 +238,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     pushToast,
   } = useApp();
 
-  const { mode, caData, clinicData, hydrateModeState } = useWorkspaceMode();
-
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
@@ -296,13 +260,10 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   shopsRef.current = shops;
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
 
   // Deterministic canonical snapshot caches (prevent echo write-backs!)
   const syncedSnapshotRef = useRef<Map<string, string>>(new Map());
   const syncedStaffKeysRef = useRef<Map<string, string>>(new Map());
-  const syncedModeRef = useRef<WorkspaceMode | null>(null);
   const knownProfileExistsRef = useRef<boolean>(false);
   const knownProfileRef = useRef<CloudUserProfile | null | undefined>(undefined);
   const lastPaginationDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
@@ -312,8 +273,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
   const cloudLoadedSuccessfullyRef = useRef<string | null>(null);
   const skipDeletesOnNextPushRef = useRef(true);
   const hydrateInFlightRef = useRef<{ uid: string; promise: Promise<{ hasShop: boolean }> } | null>(null);
-  const caTrackedRef = useRef(false);
-  const clinicTrackedRef = useRef(false);
   const hydratingRef = useRef(false);
   const lastHydrateEndMsRef = useRef<number>(0);
   const debounceTimerRef = useRef<number | null>(null);
@@ -439,40 +398,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     addList('staffEodReports', staffEodReports);
     addList('announcements', announcements);
 
-    if (mode === 'ca_tax' || caTrackedRef.current) {
-      caTrackedRef.current = true;
-      const profId = toSafeDocId('caProfile', 'main');
-      const profSanitized = sanitizeForFirestore(caData.firmProfile) as Record<string, unknown>;
-      map.set(profId, {
-        collection: 'caProfile',
-        data: profSanitized,
-        hash: canonicalStringify(profSanitized),
-      });
-      addList('caClients', caData.clients);
-      addList('caTasks', caData.tasks);
-      addList('caDocuments', caData.documents);
-      addList('caDscRecords', caData.dscRecords);
-      addList('caInvoices', caData.invoices);
-      addList('caStaff', caData.staff);
-    }
-
-    if (mode === 'doctor_clinic' || clinicTrackedRef.current) {
-      clinicTrackedRef.current = true;
-      const profId = toSafeDocId('clinicProfile', 'main');
-      const profSanitized = sanitizeForFirestore(clinicData.clinicProfile) as Record<string, unknown>;
-      map.set(profId, {
-        collection: 'clinicProfile',
-        data: profSanitized,
-        hash: canonicalStringify(profSanitized),
-      });
-      addList('clinicPatients', clinicData.patients);
-      addList('clinicQueue', clinicData.queue);
-      addList('clinicMedicines', clinicData.medicines);
-      addList('clinicPrescriptions', clinicData.prescriptions);
-      addList('clinicReceipts', clinicData.receipts);
-      addList('clinicStaff', clinicData.staff);
-    }
-
     return map;
   }, [
     shops,
@@ -495,9 +420,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     staffTasks,
     staffEodReports,
     announcements,
-    mode,
-    caData,
-    clinicData,
   ]);
 
   const applyFetchedCloudRecords = useCallback(
@@ -510,8 +432,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     ): { hasShop: boolean } => {
       const demoDeleteIds: string[] = [];
       const cleanRecords = records.filter((r) => {
-        const rawId = typeof r.data.id === 'string' ? r.data.id : undefined;
-        if (isLegacyDemoRecord(r.collection, rawId)) {
+        if (REMOVED_CLOUD_COLLECTIONS.has(String(r.collection))) {
           demoDeleteIds.push(r.docId);
           return false;
         }
@@ -534,14 +455,11 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       syncedSnapshotRef.current = nextSnapshot;
 
       if (!mergeIntoSnapshot) {
-        syncedModeRef.current = profile?.workspaceMode || null;
         knownProfileExistsRef.current = Boolean(profile);
         knownProfileRef.current = profile;
       }
 
       const parsed = recordsToAppState(cleanRecords);
-      if (parsed.hasAnyCa) caTrackedRef.current = true;
-      if (parsed.hasAnyClinic) clinicTrackedRef.current = true;
 
       const emailLower = (user.email || '').toLowerCase();
       const cloudShopMatch =
@@ -565,13 +483,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           }
         : undefined;
 
-      if (parsed.hasAnyRetail || parsed.hasAnyCa || parsed.hasAnyClinic) {
-        hydrateCloudState(parsed.hasAnyRetail ? parsed.retail : {}, adminSession);
-        hydrateModeState({
-          mode: mergeIntoSnapshot ? undefined : profile?.workspaceMode,
-          caData: parsed.caData,
-          clinicData: parsed.clinicData,
-        });
+      if (parsed.hasAnyRetail) {
+        hydrateCloudState(parsed.retail, adminSession);
       } else if (adminSession) {
         setActiveSession(adminSession);
       }
@@ -593,7 +506,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
       return { hasShop: Boolean(resolvedShop) };
     },
-    [hydrateCloudState, hydrateModeState, setActiveSession]
+    [hydrateCloudState, setActiveSession]
   );
 
   const hydrateForUser = useCallback(
@@ -641,9 +554,8 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
           );
 
           if (!profile) {
-            await ensureUserProfileDoc(user, modeRef.current, undefined, null);
+            await ensureUserProfileDoc(user, 'retail_factory', undefined, null);
             knownProfileExistsRef.current = true;
-            syncedModeRef.current = modeRef.current;
           }
 
           initialLoadedUidRef.current = user.uid;
@@ -803,7 +715,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       setFirebaseUser(user);
       if (!user) {
         syncedSnapshotRef.current = new Map();
-        syncedModeRef.current = null;
         knownProfileExistsRef.current = false;
         knownProfileRef.current = undefined;
         lastPaginationDocRef.current = null;
@@ -811,8 +722,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
         cloudLoadedSuccessfullyRef.current = null;
         skipDeletesOnNextPushRef.current = true;
         hydrateInFlightRef.current = null;
-        caTrackedRef.current = false;
-        clinicTrackedRef.current = false;
         setHasMoreCloudRecords(false);
         setOwnerSyncKeys({});
         setLoadedUid(null);
@@ -903,35 +812,19 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
       const pendingDemoDeletes = legacyDemoDeleteIdsRef.current;
       const allDeletes = [...new Set([...deletes, ...pendingDemoDeletes])];
-      const modeChanged = syncedModeRef.current !== mode;
 
-      if (upserts.length === 0 && allDeletes.length === 0 && !modeChanged) {
+      if (upserts.length === 0 && allDeletes.length === 0) {
         return;
       }
 
       setCloudStatus('syncing');
       try {
-        if (upserts.length > 0 || allDeletes.length > 0) {
-          await batchSyncUserRecords(firebaseUser, mode, upserts, allDeletes, {
-            knownParentExists: knownProfileExistsRef.current,
-          });
-          knownProfileExistsRef.current = true;
-          if (pendingDemoDeletes.length > 0) {
-            legacyDemoDeleteIdsRef.current = [];
-          }
-        }
-        if (modeChanged) {
-          await ensureUserProfileDoc(
-            firebaseUser,
-            mode,
-            undefined,
-            knownProfileRef.current
-          );
-          knownProfileExistsRef.current = true;
-          if (knownProfileRef.current) {
-            knownProfileRef.current = { ...knownProfileRef.current, workspaceMode: mode };
-          }
-          syncedModeRef.current = mode;
+        await batchSyncUserRecords(firebaseUser, 'retail_factory', upserts, allDeletes, {
+          knownParentExists: knownProfileExistsRef.current,
+        });
+        knownProfileExistsRef.current = true;
+        if (pendingDemoDeletes.length > 0) {
+          legacyDemoDeleteIdsRef.current = [];
         }
         const nextSnapshot = new Map<string, string>(prevSnapshot);
         for (const [docId, entry] of currentMap.entries()) {
@@ -965,7 +858,6 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
     loadedUid,
     hydrationDoneTick,
     hasMoreCloudRecords,
-    mode,
     buildLocalRecordMap,
     notifyErrorToast,
   ]);
@@ -1465,7 +1357,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
 
     setCloudStatus('syncing');
     try {
-      await batchSyncUserRecords(firebaseUser, mode, upserts, [], {
+      await batchSyncUserRecords(firebaseUser, 'retail_factory', upserts, [], {
         knownParentExists: knownProfileExistsRef.current,
       });
       knownProfileExistsRef.current = true;
@@ -1488,7 +1380,7 @@ export function FirebaseSyncProvider({ children }: { children: React.ReactNode }
       notifyErrorToast('Cloud sync failed', err);
       return { ok: false, message: code !== 'unknown' ? `${code}: ${message}` : message };
     }
-  }, [firebaseUser, mode, buildLocalRecordMap, notifyErrorToast, pushToast]);
+  }, [firebaseUser, buildLocalRecordMap, notifyErrorToast, pushToast]);
 
   const signInWithGoogle = useCallback(async () => {
     try {

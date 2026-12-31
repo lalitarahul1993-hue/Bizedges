@@ -3,32 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Building2,
-  ClipboardCheck,
   ClipboardList,
   Factory,
-  FilePlus2,
-  GraduationCap,
-  KeyRound,
   LayoutDashboard,
   Package,
-  Pill,
   Plus,
   Receipt,
-  ReceiptIndianRupee,
-  Settings2,
-  Stethoscope,
-  UserRound,
   Users,
 } from 'lucide-react';
 import type { Invoice } from '../types';
-import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
-import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { PLAN_LABELS } from '../data/demoData';
 import { isShopAccessBlocked, todayISODate } from '../utils/formatters';
 import { DashboardShell, type NavItem } from '../components/DashboardShell';
-import { ModeWorkspaceSettings } from '../components/ModeWorkspaceSettings';
 import { InvoiceModal } from '../components/InvoiceModal';
 import {
   PlanActivationModal,
@@ -43,21 +31,6 @@ import { AdminStaff } from './admin/AdminStaff';
 import { AdminCompanyProfile } from './admin/AdminCompanyProfile';
 import { AdminCRM, type CrmQuickAction } from './admin/AdminCRM';
 import { AdminEnterpriseOps } from './admin/AdminEnterpriseOps';
-import { CaDashboardOverview } from './ca/CaDashboardOverview';
-import { CaClientMaster } from './ca/CaClientMaster';
-import { CaComplianceTracker } from './ca/CaComplianceTracker';
-import { CaVaultDsc } from './ca/CaVaultDsc';
-import { CaRetainerBilling } from './ca/CaRetainerBilling';
-import { CaStaffPayroll } from './ca/CaStaffPayroll';
-import { daysUntil } from './ca/caUtils';
-import { ClinicDashboardOverview } from './clinic/ClinicDashboardOverview';
-import { ClinicPatientsEMR } from './clinic/ClinicPatientsEMR';
-import { ClinicQueueManager } from './clinic/ClinicQueueManager';
-import { ClinicPrescriptionPad } from './clinic/ClinicPrescriptionPad';
-import { ClinicPharmacyStock } from './clinic/ClinicPharmacyStock';
-import { ClinicBilling } from './clinic/ClinicBilling';
-import { ClinicStaffPayroll } from './clinic/ClinicStaffPayroll';
-import { clinicDaysUntil } from './clinic/clinicUtils';
 
 export function AdminDashboard() {
   const navigate = useNavigate();
@@ -81,7 +54,6 @@ export function AdminDashboard() {
     staffEodReports,
     activatePaidPlan,
   } = useApp();
-  const { setMode, caData, clinicData } = useWorkspaceMode();
   const { refreshIfStale } = useFirebaseSync();
 
   const [activeTab, setActiveTab] = useState<string>('overview');
@@ -91,7 +63,6 @@ export function AdminDashboard() {
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [rxPatientId, setRxPatientId] = useState<string | undefined>(undefined);
   const [prefillCustomer, setPrefillCustomer] = useState<{
     name: string;
     phone: string;
@@ -106,20 +77,8 @@ export function AdminDashboard() {
   }, []);
 
   const shop = activeShop;
-  const mode: WorkspaceMode =
-    shop?.category === 'CA & Tax Consultant'
-      ? 'ca_tax'
-      : shop?.category === 'Doctor & Clinic'
-      ? 'doctor_clinic'
-      : 'retail_factory';
   const isEnterprise = shop?.category === 'Company, SME & Factory';
   const trialExpired = shop ? isShopAccessBlocked(shop, nowMs) : false;
-
-  useEffect(() => {
-    if (shop) {
-      setMode(mode);
-    }
-  }, [shop, mode, setMode]);
 
   const handleSelectTab = (next: string) => {
     void refreshIfStale(90_000);
@@ -147,11 +106,6 @@ export function AdminDashboard() {
     } else {
       navigate('/');
     }
-  };
-
-  const handleStartClinicRx = (patientId?: string) => {
-    setRxPatientId(patientId);
-    handleSelectTab('rx');
   };
 
   const handleCreateBillForClient = (client: {
@@ -293,88 +247,9 @@ export function AdminDashboard() {
     { id: 'profile', label: 'Company Profile', shortLabel: 'Settings', icon: Building2 },
   ];
 
-  // CA & Tax Consultant navigation
-  const caOpenTasks = caData.tasks.filter((t) => t.status !== 'Filed').length;
-  const caDscAlerts = caData.dscRecords.filter((d) => daysUntil(d.expiryDate) <= 30).length;
-  const caNavItems: NavItem[] = [
-    { id: 'overview', label: 'CA Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
-    {
-      id: 'clients',
-      label: 'Client Master',
-      shortLabel: 'Clients',
-      icon: Briefcase,
-      badgeCount: caData.clients.length,
-    },
-    {
-      id: 'compliance',
-      label: 'Compliance Tracker',
-      shortLabel: 'Filings',
-      icon: ClipboardCheck,
-      badgeCount: caOpenTasks,
-    },
-    {
-      id: 'vault',
-      label: 'Docs Vault & DSC',
-      shortLabel: 'Vault',
-      icon: KeyRound,
-      badgeCount: caDscAlerts,
-    },
-    { id: 'billing', label: 'Retainer Billing', shortLabel: 'Bills', icon: ReceiptIndianRupee },
-    { id: 'staff', label: 'Staff & Articles', shortLabel: 'Team', icon: GraduationCap },
-    { id: 'settings', label: 'Profile & Settings', shortLabel: 'Settings', icon: Settings2 },
-  ];
-
-  // Doctor & Clinic navigation
-  const clinicWaiting = clinicData.queue.filter((q) => q.status === 'Waiting').length;
-  const clinicMedAlerts = clinicData.medicines.filter(
-    (m) => m.quantity < 10 || clinicDaysUntil(m.expiryDate) <= 60
-  ).length;
-  const clinicNavItems: NavItem[] = [
-    { id: 'overview', label: 'Clinic Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
-    { id: 'patients', label: 'Patient EMR', shortLabel: 'EMR', icon: UserRound },
-    {
-      id: 'queue',
-      label: 'OPD Token Queue',
-      shortLabel: 'Queue',
-      icon: Stethoscope,
-      badgeCount: clinicWaiting,
-    },
-    { id: 'rx', label: 'E-Rx Pad', shortLabel: 'E-Rx', icon: FilePlus2 },
-    {
-      id: 'pharmacy',
-      label: 'Pharmacy Stock',
-      shortLabel: 'Meds',
-      icon: Pill,
-      badgeCount: clinicMedAlerts,
-    },
-    { id: 'billing', label: 'OPD Billing', shortLabel: 'Bills', icon: ReceiptIndianRupee },
-    { id: 'staff', label: 'Clinic Payroll', shortLabel: 'Staff', icon: Users },
-    { id: 'settings', label: 'Profile & Settings', shortLabel: 'Settings', icon: Settings2 },
-  ];
-
-  const isDarkMode = mode !== 'retail_factory';
-  const navItems =
-    mode === 'ca_tax' ? caNavItems : mode === 'doctor_clinic' ? clinicNavItems : retailNavItems;
-  const roleLabel =
-    mode === 'ca_tax'
-      ? 'CA & Tax Consultant'
-      : mode === 'doctor_clinic'
-      ? 'Doctor & Clinic Suite'
-      : isEnterprise
-      ? 'Enterprise & Factory Suite'
-      : 'Shop Owner Dashboard';
-  const workspaceName =
-    mode === 'ca_tax'
-      ? caData.firmProfile.firmName
-      : mode === 'doctor_clinic'
-      ? clinicData.clinicProfile.clinicName
-      : shop.name;
-  const workspaceSubtext =
-    mode === 'ca_tax'
-      ? `${caData.firmProfile.partnerName} · ${PLAN_LABELS[shop.plan]}`
-      : mode === 'doctor_clinic'
-      ? `${clinicData.clinicProfile.doctorName} · ${PLAN_LABELS[shop.plan]}`
-      : `${shop.category} · ${PLAN_LABELS[shop.plan]}`;
+  const roleLabel = isEnterprise ? 'Enterprise & Factory Suite' : 'Shop Owner Dashboard';
+  const workspaceName = shop.name;
+  const workspaceSubtext = `${shop.category} · ${PLAN_LABELS[shop.plan]}`;
 
   return (
     <>
@@ -382,15 +257,15 @@ export function AdminDashboard() {
         roleLabel={roleLabel}
         workspaceName={workspaceName}
         workspaceSubtext={workspaceSubtext}
-        navItems={navItems}
+        navItems={retailNavItems}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onBack={handleBack}
         showBackButton={activeTab !== 'overview' || tabHistory.length > 0}
-        theme={isDarkMode ? 'dark' : 'light'}
-        accent={mode === 'ca_tax' ? 'amber' : mode === 'doctor_clinic' ? 'emerald' : 'sky'}
+        theme="light"
+        accent="sky"
         headerAction={
-          !trialExpired && mode === 'retail_factory' && activeTab !== 'pos' ? (
+          !trialExpired && activeTab !== 'pos' ? (
             <button
               type="button"
               onClick={() => handleSelectTab('pos')}
@@ -398,15 +273,6 @@ export function AdminDashboard() {
             >
               <Plus className="w-3.5 h-3.5" />
               New Bill
-            </button>
-          ) : !trialExpired && mode === 'doctor_clinic' && activeTab !== 'rx' ? (
-            <button
-              type="button"
-              onClick={() => handleStartClinicRx()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Write Rx
             </button>
           ) : undefined
         }
@@ -424,116 +290,76 @@ export function AdminDashboard() {
               onUpgradeClick={() => setUpgradeModalOpen(true)}
             />
 
-            {/* MODE 1: Retail & Factory (All existing modules preserved untouched) */}
-            {mode === 'retail_factory' && (
-              <>
-                {activeTab === 'overview' && (
-                  <AdminOverview
-                    products={shopProducts}
-                    invoices={shopInvoices}
-                    staff={shopStaff}
-                    attendance={shopAttendance}
-                    crmLeads={shopCrmLeads}
-                    crmQuotations={shopCrmQuotations}
-                    crmOrders={shopCrmOrders}
-                    crmTickets={shopCrmTickets}
-                    pendingOpsCount={pendingStaffOpsCount}
-                    todayEodCount={todayEodCount}
-                    onNavigateTab={handleSelectTab}
-                    onCrmQuickAction={handleCrmQuickAction}
-                    onViewInvoice={setPreviewInvoice}
-                  />
-                )}
-                {activeTab === 'crm' && (
-                  <AdminCRM
-                    shop={shop}
-                    leads={shopCrmLeads}
-                    staff={shopStaff}
-                    initialAction={crmQuickAction}
-                    onClearInitialAction={() => setCrmQuickAction(null)}
-                    onCreateBillForClient={handleCreateBillForClient}
-                  />
-                )}
-                {activeTab === 'pos' && (
-                  <AdminPOS
-                    shop={shop}
-                    products={shopProducts}
-                    crmLeads={shopCrmLeads}
-                    prefillCustomer={prefillCustomer}
-                    onClearPrefill={() => setPrefillCustomer(null)}
-                    createdByName={shop.ownerName}
-                    createdByRole="admin"
-                    onInvoiceCreated={(inv) => setPreviewInvoice(inv)}
-                  />
-                )}
-                {activeTab === 'inventory' && (
-                  <AdminInventory shopId={shop.id} products={shopProducts} />
-                )}
-                {activeTab === 'enterprise' && (
-                  <AdminEnterpriseOps
-                    shop={shop}
-                    products={shopProducts}
-                    staff={shopStaff}
-                    vendors={shopVendors}
-                    purchaseOrders={shopPurchaseOrders}
-                    workOrders={shopWorkOrders}
-                  />
-                )}
-                {activeTab === 'sales' && (
-                  <AdminSalesLog
-                    shop={shop}
-                    invoices={shopInvoices}
-                    onViewInvoice={setPreviewInvoice}
-                  />
-                )}
-                {activeTab === 'staff' && (
-                  <AdminStaff
-                    shop={shop}
-                    staff={shopStaff}
-                    attendance={shopAttendance}
-                    salarySlips={shopSalarySlips}
-                    initialSubTab={staffInitialSubTab}
-                  />
-                )}
-                {activeTab === 'profile' && <AdminCompanyProfile shop={shop} />}
-              </>
+            {/* Retail, Company & Factory Suite */}
+            {activeTab === 'overview' && (
+              <AdminOverview
+                products={shopProducts}
+                invoices={shopInvoices}
+                staff={shopStaff}
+                attendance={shopAttendance}
+                crmLeads={shopCrmLeads}
+                crmQuotations={shopCrmQuotations}
+                crmOrders={shopCrmOrders}
+                crmTickets={shopCrmTickets}
+                pendingOpsCount={pendingStaffOpsCount}
+                todayEodCount={todayEodCount}
+                onNavigateTab={handleSelectTab}
+                onCrmQuickAction={handleCrmQuickAction}
+                onViewInvoice={setPreviewInvoice}
+              />
             )}
-
-            {/* MODE 2: CA & Tax Consultant */}
-            {mode === 'ca_tax' && (
-              <>
-                {activeTab === 'overview' && <CaDashboardOverview onNavigate={handleSelectTab} />}
-                {activeTab === 'clients' && <CaClientMaster />}
-                {activeTab === 'compliance' && <CaComplianceTracker />}
-                {activeTab === 'vault' && <CaVaultDsc />}
-                {activeTab === 'billing' && <CaRetainerBilling />}
-                {activeTab === 'staff' && <CaStaffPayroll />}
-                {activeTab === 'settings' && <ModeWorkspaceSettings activeMode="ca_tax" />}
-              </>
+            {activeTab === 'crm' && (
+              <AdminCRM
+                shop={shop}
+                leads={shopCrmLeads}
+                staff={shopStaff}
+                initialAction={crmQuickAction}
+                onClearInitialAction={() => setCrmQuickAction(null)}
+                onCreateBillForClient={handleCreateBillForClient}
+              />
             )}
-
-            {/* MODE 3: Doctor & Clinic */}
-            {mode === 'doctor_clinic' && (
-              <>
-                {activeTab === 'overview' && (
-                  <ClinicDashboardOverview
-                    onNavigate={handleSelectTab}
-                    onStartRx={handleStartClinicRx}
-                  />
-                )}
-                {activeTab === 'patients' && (
-                  <ClinicPatientsEMR onStartRx={(pid) => handleStartClinicRx(pid)} />
-                )}
-                {activeTab === 'queue' && (
-                  <ClinicQueueManager onStartRx={(pid) => handleStartClinicRx(pid)} />
-                )}
-                {activeTab === 'rx' && <ClinicPrescriptionPad initialPatientId={rxPatientId} />}
-                {activeTab === 'pharmacy' && <ClinicPharmacyStock />}
-                {activeTab === 'billing' && <ClinicBilling />}
-                {activeTab === 'staff' && <ClinicStaffPayroll />}
-                {activeTab === 'settings' && <ModeWorkspaceSettings activeMode="doctor_clinic" />}
-              </>
+            {activeTab === 'pos' && (
+              <AdminPOS
+                shop={shop}
+                products={shopProducts}
+                crmLeads={shopCrmLeads}
+                prefillCustomer={prefillCustomer}
+                onClearPrefill={() => setPrefillCustomer(null)}
+                createdByName={shop.ownerName}
+                createdByRole="admin"
+                onInvoiceCreated={(inv) => setPreviewInvoice(inv)}
+              />
             )}
+            {activeTab === 'inventory' && (
+              <AdminInventory shopId={shop.id} products={shopProducts} />
+            )}
+            {activeTab === 'enterprise' && (
+              <AdminEnterpriseOps
+                shop={shop}
+                products={shopProducts}
+                staff={shopStaff}
+                vendors={shopVendors}
+                purchaseOrders={shopPurchaseOrders}
+                workOrders={shopWorkOrders}
+              />
+            )}
+            {activeTab === 'sales' && (
+              <AdminSalesLog
+                shop={shop}
+                invoices={shopInvoices}
+                onViewInvoice={setPreviewInvoice}
+              />
+            )}
+            {activeTab === 'staff' && (
+              <AdminStaff
+                shop={shop}
+                staff={shopStaff}
+                attendance={shopAttendance}
+                salarySlips={shopSalarySlips}
+                initialSubTab={staffInitialSubTab}
+              />
+            )}
+            {activeTab === 'profile' && <AdminCompanyProfile shop={shop} />}
           </>
         )}
       </DashboardShell>

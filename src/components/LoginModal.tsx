@@ -10,9 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BusinessCategory, PlanId } from '../types';
-import type { WorkspaceMode } from '../types/modes';
 import { useApp } from '../context/AppContext';
-import { useWorkspaceMode } from '../context/WorkspaceModeContext';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import { BrandLogo } from './BrandLogo';
 
@@ -35,15 +33,7 @@ const CATEGORIES: BusinessCategory[] = [
   'Stationery & Books',
   'Electronics & Hardware',
   'Company, SME & Factory',
-  'CA & Tax Consultant',
-  'Doctor & Clinic',
 ];
-
-function categoryToMode(category: BusinessCategory): WorkspaceMode {
-  if (category === 'CA & Tax Consultant') return 'ca_tax';
-  if (category === 'Doctor & Clinic') return 'doctor_clinic';
-  return 'retail_factory';
-}
 
 export function LoginModal({
   initialTab = 'trial',
@@ -61,7 +51,6 @@ export function LoginModal({
     recoverPassword,
     pushToast,
   } = useApp();
-  const { setMode } = useWorkspaceMode();
   const {
     firebaseUser,
     signInWithGoogle,
@@ -114,8 +103,6 @@ export function LoginModal({
   const [showRecoverPassword, setShowRecoverPassword] = useState(false);
 
   const isEnterprise = category === 'Company, SME & Factory';
-  const isCa = category === 'CA & Tax Consultant';
-  const isClinic = category === 'Doctor & Clinic';
   const selectedPlanDetails = SUBSCRIPTION_PLANS.find((p) => p.id === plan);
   const hasPrepaidMatch =
     Boolean(initialPaidPayment) && initialPaidPayment?.planId === plan;
@@ -271,7 +258,6 @@ export function LoginModal({
         setBusy(false);
         setPendingShopForPayment(null);
         activatePaidPlan(targetShop.id, paidPlanId, paymentId);
-        setMode(categoryToMode(category));
         routeByRole('admin');
       },
       onCancel: (msg) => {
@@ -341,8 +327,6 @@ export function LoginModal({
         setError(result.error || 'Could not complete onboarding.');
         return;
       }
-
-      setMode(categoryToMode(category));
 
       // Free 1-week trial OR already verified fresh Razorpay payment opens dashboard right away
       if (plan === 'free_trial' || verifiedPaymentId) {
@@ -722,32 +706,18 @@ export function LoginModal({
               )}
               <div
                 className={`flex items-center gap-2 text-xs rounded-lg px-3.5 py-2.5 border ${
-                  isCa
-                    ? 'text-amber-950 bg-amber-50 border-amber-200'
-                    : isClinic
-                    ? 'text-emerald-950 bg-emerald-50 border-emerald-200'
-                    : isEnterprise
+                  isEnterprise
                     ? 'text-sky-950 bg-sky-50 border-sky-200'
                     : 'text-slate-700 bg-indigo-50/70 border-indigo-100'
                 }`}
               >
                 <Building2
                   className={`w-4 h-4 shrink-0 ${
-                    isCa
-                      ? 'text-amber-700'
-                      : isClinic
-                      ? 'text-emerald-700'
-                      : isEnterprise
-                      ? 'text-sky-700'
-                      : 'text-indigo-700'
+                    isEnterprise ? 'text-sky-700' : 'text-indigo-700'
                   }`}
                 />
                 <span>
-                  {isCa
-                    ? 'Dedicated CA & Tax Consultant workspace: Client Master, GST/ITR/TDS Tracker, DSC Vault, Retainer Billing & Articleship Payroll.'
-                    : isClinic
-                    ? 'Dedicated Doctor & Clinic workspace: Patient EMR, OPD Token Queue, E-Rx Pad, Pharmacy Stock & OPD Billing.'
-                    : isEnterprise
+                  {isEnterprise
                     ? 'Special Company, SME & Factory Suite: unlocks B2B CRM, Vendor POs, Factory Work Orders, Billing, Stock, and Shift Payroll immediately.'
                     : 'Onboard your business on Royal BizEdge and get immediate access to POS billing, CRM, stock, live attendance & payroll.'}
                 </span>
@@ -756,24 +726,14 @@ export function LoginModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isCa
-                      ? 'CA Firm / Practice Name *'
-                      : isClinic
-                      ? 'Clinic / Hospital Name *'
-                      : isEnterprise
-                      ? 'Company / Factory Name *'
-                      : 'Shop / Business Name *'}
+                    {isEnterprise ? 'Company / Factory Name *' : 'Shop / Business Name *'}
                   </label>
                   <input
                     type="text"
                     value={shopName}
                     onChange={(e) => setShopName(e.target.value)}
                     placeholder={
-                      isCa
-                        ? 'e.g. Deshmukh & Associates CA'
-                        : isClinic
-                        ? 'e.g. Aarogya Care Clinic'
-                        : isEnterprise
+                      isEnterprise
                         ? 'e.g. Apex Precision Industries Pvt Ltd'
                         : 'e.g. Verma General Store'
                     }
@@ -783,19 +743,13 @@ export function LoginModal({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isCa
-                      ? 'Partner / Consultant Name *'
-                      : isClinic
-                      ? 'Doctor / Owner Name *'
-                      : isEnterprise
-                      ? 'Director / Owner Name *'
-                      : 'Owner Name *'}
+                    {isEnterprise ? 'Director / Owner Name *' : 'Owner Name *'}
                   </label>
                   <input
                     type="text"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder={isClinic ? 'e.g. Dr. Ananya Kulkarni' : 'e.g. Amit Verma'}
+                    placeholder="e.g. Amit Verma"
                     className="w-full px-3 py-2 text-sm text-black bg-white placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-600"
                     required
                   />

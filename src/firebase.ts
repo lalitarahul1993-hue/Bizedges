@@ -35,7 +35,8 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import type { WorkspaceMode } from './types/modes';
+
+export type WorkspaceMode = 'retail_factory';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -142,20 +143,6 @@ export type CloudRecordCollection =
   | 'vendors'
   | 'purchaseOrders'
   | 'workOrders'
-  | 'caProfile'
-  | 'caClients'
-  | 'caTasks'
-  | 'caDocuments'
-  | 'caDscRecords'
-  | 'caInvoices'
-  | 'caStaff'
-  | 'clinicProfile'
-  | 'clinicPatients'
-  | 'clinicQueue'
-  | 'clinicMedicines'
-  | 'clinicPrescriptions'
-  | 'clinicReceipts'
-  | 'clinicStaff'
   | 'leaveRequests'
   | 'regularizationRequests'
   | 'staffClaims'
@@ -396,10 +383,7 @@ export async function loadUserCloudData(
           ownerId: String(p.ownerId || uid),
           email: String(p.email || ''),
           displayName: String(p.displayName || ''),
-          workspaceMode:
-            p.workspaceMode === 'ca_tax' || p.workspaceMode === 'doctor_clinic'
-              ? p.workspaceMode
-              : 'retail_factory',
+          workspaceMode: 'retail_factory',
         };
       }
     } catch (error) {

@@ -34,13 +34,6 @@ import type {
   Vendor,
   WorkOrder,
 } from '../types';
-import type {
-  CaRetainerInvoice,
-  CaWorkspaceData,
-  ClinicPrescription,
-  ClinicReceipt,
-  ClinicWorkspaceData,
-} from '../types/modes';
 import { PLAN_FEES } from '../data/demoData';
 import type { WorkforceCloudItem } from '../firebase';
 import {
@@ -106,47 +99,79 @@ function buildEmptyState(): PersistedState {
   };
 }
 
+const REMOVED_LEGACY_CATEGORIES = new Set<string>(['CA & Tax Consultant', 'Doctor & Clinic']);
+const REMOVED_STORAGE_KEYS = [
+  'royal_bizedge_workspace_mode_v1',
+  'royal_bizedge_ca_mode_data_v1',
+  'royal_bizedge_clinic_mode_data_v1',
+];
+
+function clearRemovedModeStorage() {
+  try {
+    for (const key of REMOVED_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function loadState(): PersistedState {
+  clearRemovedModeStorage();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return buildEmptyState();
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    const rawShops = Array.isArray(parsed.shops) ? parsed.shops : [];
+    const removedShopIds = new Set(
+      rawShops
+        .filter((s) => REMOVED_LEGACY_CATEGORIES.has(String(s.category || '')))
+        .map((s) => s.id)
+    );
+    const keepByShop = <T extends { shopId: string }>(arr: unknown): T[] =>
+      Array.isArray(arr) ? (arr as T[]).filter((item) => !removedShopIds.has(item.shopId)) : [];
+    const shops = rawShops
+      .filter((s) => !removedShopIds.has(s.id))
+      .map((s) => ({
+        ...s,
+        monthlyFee: PLAN_FEES[s.plan] ?? s.monthlyFee,
+      }));
+    const validSession =
+      parsed.session && (!parsed.session.shopId || !removedShopIds.has(parsed.session.shopId))
+        ? parsed.session
+        : null;
+    const validStaffSync =
+      parsed.activeStaffSync?.syncKey &&
+      /^[a-f0-9]{64}$/.test(parsed.activeStaffSync.syncKey) &&
+      parsed.activeStaffSync?.ownerUid &&
+      parsed.activeStaffSync?.shopId &&
+      !removedShopIds.has(parsed.activeStaffSync.shopId)
+        ? parsed.activeStaffSync
+        : null;
+
     return {
-      shops: Array.isArray(parsed.shops)
-        ? parsed.shops.map((s) => ({
-            ...s,
-            monthlyFee: PLAN_FEES[s.plan] ?? s.monthlyFee,
-          }))
-        : [],
-      products: Array.isArray(parsed.products) ? parsed.products : [],
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
-      attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
-      salarySlips: Array.isArray(parsed.salarySlips) ? parsed.salarySlips : [],
-      crmLeads: Array.isArray(parsed.crmLeads) ? parsed.crmLeads : [],
-      crmQuotations: Array.isArray(parsed.crmQuotations) ? parsed.crmQuotations : [],
-      crmOrders: Array.isArray(parsed.crmOrders) ? parsed.crmOrders : [],
-      crmCustomers: Array.isArray(parsed.crmCustomers) ? parsed.crmCustomers : [],
-      crmTickets: Array.isArray(parsed.crmTickets) ? parsed.crmTickets : [],
-      vendors: Array.isArray(parsed.vendors) ? parsed.vendors : [],
-      purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [],
-      workOrders: Array.isArray(parsed.workOrders) ? parsed.workOrders : [],
-      leaveRequests: Array.isArray(parsed.leaveRequests) ? parsed.leaveRequests : [],
-      regularizationRequests: Array.isArray(parsed.regularizationRequests)
-        ? parsed.regularizationRequests
-        : [],
-      staffClaims: Array.isArray(parsed.staffClaims) ? parsed.staffClaims : [],
-      staffTasks: Array.isArray(parsed.staffTasks) ? parsed.staffTasks : [],
-      staffEodReports: Array.isArray(parsed.staffEodReports) ? parsed.staffEodReports : [],
-      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-      activeStaffSync:
-        parsed.activeStaffSync?.syncKey &&
-        /^[a-f0-9]{64}$/.test(parsed.activeStaffSync.syncKey) &&
-        parsed.activeStaffSync?.ownerUid &&
-        parsed.activeStaffSync?.shopId
-          ? parsed.activeStaffSync
-          : null,
-      session: parsed.session ?? null,
+      shops,
+      products: keepByShop<Product>(parsed.products),
+      invoices: keepByShop<Invoice>(parsed.invoices),
+      staff: keepByShop<StaffMember>(parsed.staff),
+      attendance: keepByShop<AttendanceRecord>(parsed.attendance),
+      salarySlips: keepByShop<SalarySlip>(parsed.salarySlips),
+      crmLeads: keepByShop<CrmLead>(parsed.crmLeads),
+      crmQuotations: keepByShop<CrmQuotation>(parsed.crmQuotations),
+      crmOrders: keepByShop<CrmOrder>(parsed.crmOrders),
+      crmCustomers: keepByShop<CrmCustomer>(parsed.crmCustomers),
+      crmTickets: keepByShop<CrmSupportTicket>(parsed.crmTickets),
+      vendors: keepByShop<Vendor>(parsed.vendors),
+      purchaseOrders: keepByShop<PurchaseOrder>(parsed.purchaseOrders),
+      workOrders: keepByShop<WorkOrder>(parsed.workOrders),
+      leaveRequests: keepByShop<StaffLeaveRequest>(parsed.leaveRequests),
+      regularizationRequests: keepByShop<AttendanceRegularization>(parsed.regularizationRequests),
+      staffClaims: keepByShop<StaffClaimRequest>(parsed.staffClaims),
+      staffTasks: keepByShop<StaffTask>(parsed.staffTasks),
+      staffEodReports: keepByShop<StaffEodReport>(parsed.staffEodReports),
+      announcements: keepByShop<CompanyAnnouncement>(parsed.announcements),
+      activeStaffSync: validStaffSync,
+      session: validSession,
     };
   } catch {
     return buildEmptyState();
@@ -419,16 +444,6 @@ interface AppContextValue {
   // Printing & Toasts
   triggerPrintInvoice: (invoice: Invoice, shop: Shop, format: 'a4' | 'thermal') => void;
   triggerPrintSalarySlip: (slip: SalarySlip, shop: Shop, staffMember: StaffMember) => void;
-  triggerPrintCaInvoice: (invoice: CaRetainerInvoice, firm: CaWorkspaceData['firmProfile']) => void;
-  triggerPrintClinicRx: (
-    prescription: ClinicPrescription,
-    clinic: ClinicWorkspaceData['clinicProfile'],
-    paperSize?: 'a4' | 'a5'
-  ) => void;
-  triggerPrintClinicReceipt: (
-    receipt: ClinicReceipt,
-    clinic: ClinicWorkspaceData['clinicProfile']
-  ) => void;
   clearPrintJob: () => void;
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
@@ -2429,28 +2444,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPrintJob({ type: 'salary_slip', slip, shop, staff: staffMember });
   };
 
-  const triggerPrintCaInvoice = (
-    invoice: CaRetainerInvoice,
-    firm: CaWorkspaceData['firmProfile']
-  ) => {
-    setPrintJob({ type: 'ca_invoice', invoice, firm });
-  };
-
-  const triggerPrintClinicRx = (
-    prescription: ClinicPrescription,
-    clinic: ClinicWorkspaceData['clinicProfile'],
-    paperSize: 'a4' | 'a5' = 'a4'
-  ) => {
-    setPrintJob({ type: 'clinic_rx', prescription, clinic, paperSize });
-  };
-
-  const triggerPrintClinicReceipt = (
-    receipt: ClinicReceipt,
-    clinic: ClinicWorkspaceData['clinicProfile']
-  ) => {
-    setPrintJob({ type: 'clinic_receipt', receipt, clinic });
-  };
-
   const clearPrintJob = () => setPrintJob(null);
 
   const activeShop = state.session?.shopId
@@ -2565,9 +2558,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteAnnouncement,
         triggerPrintInvoice,
         triggerPrintSalarySlip,
-        triggerPrintCaInvoice,
-        triggerPrintClinicRx,
-        triggerPrintClinicReceipt,
         clearPrintJob,
         pushToast,
         dismissToast,
